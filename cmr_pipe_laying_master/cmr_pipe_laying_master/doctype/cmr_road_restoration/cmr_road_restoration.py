@@ -10,7 +10,7 @@ RESTORATION_PRECISION = 3
 
 class CMRRoadRestoration(Document):
 	def validate(self):
-		from cmr_pipe_laying_master.services.hierarchy import RAISONI_SITE, validate_location_hierarchy, validate_measurement_location
+		from cmr_pipe_laying_master.services.hierarchy import PARITY_SITES, validate_location_hierarchy, validate_measurement_location
 
 		validate_location_hierarchy(self.project, self.site, self.zone, self.village)
 		validate_measurement_location(
@@ -22,7 +22,7 @@ class CMRRoadRestoration(Document):
 			company=self.company,
 			contractor_assignment=self.contractor_assignment,
 		)
-		strict = frappe.local.site == RAISONI_SITE
+		strict = frappe.local.site in PARITY_SITES
 		if strict:
 			self._validate_dimensions()
 			self._validate_optional_gps()

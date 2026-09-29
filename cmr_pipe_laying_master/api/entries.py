@@ -8,6 +8,7 @@ from erpnext.stock.utils import get_stock_balance
 
 
 ENTRY_EDIT_SITE = "raisonigroup.duxdigitech.in"
+HIERARCHY_SITES = {ENTRY_EDIT_SITE, "cmr.waterhsc.in"}
 ENTRY_DOCTYPES = {
 	"material-inward": "Purchase Receipt",
 	"material-issue": "Stock Entry",
@@ -589,7 +590,7 @@ def save_entry(entry_type, payload, action="draft", record_name=""):
 	}
 	if entry_type not in builders:
 		frappe.throw("Unsupported CMR entry type")
-	if entry_type == "valves" and action == "submit" and frappe.local.site == ENTRY_EDIT_SITE:
+	if entry_type == "valves" and action == "submit" and frappe.local.site in HIERARCHY_SITES:
 		_validate_valve_submit_gps(data)
 	if record_name:
 		doc = _update_entry(entry_type, record_name, data, builders[entry_type])
@@ -598,7 +599,7 @@ def save_entry(entry_type, payload, action="draft", record_name=""):
 		doc.insert()
 
 	if action == "submit":
-		if frappe.local.site == ENTRY_EDIT_SITE or entry_type != "pipe-laying":
+		if frappe.local.site in HIERARCHY_SITES or entry_type != "pipe-laying":
 			doc.submit()
 		else:
 			doc = apply_workflow(doc, "Send for Approval")
@@ -628,7 +629,7 @@ def _check_entry_user():
 
 
 def _check_entry_edit_site():
-	if frappe.local.site != ENTRY_EDIT_SITE:
+	if frappe.local.site not in HIERARCHY_SITES:
 		frappe.throw("CMR portal entry editing is enabled only on the Raisoni site", frappe.PermissionError)
 
 
@@ -839,7 +840,7 @@ def _entry_payload(entry_type, doc):
 	return {field: doc.get(field) for field in fields}
 
 
-def _item_catalog(limit=1000):
+def _item_catalog(limit=10000):
 	"""Return stock items enriched from native Item Variant Attribute rows."""
 	item_meta = frappe.get_meta("Item")
 	custom_fields = [
@@ -938,19 +939,19 @@ def _select_field_options():
 		result[key] = [value.strip() for value in ((field.options if field else "") or "").splitlines() if value.strip()]
 	return result
 
-def _list(doctype, fields, filters=None, limit=500):
+def _list(doctype, fields, filters=None, limit=10000):
 	try:
 		return frappe.get_list(doctype, fields=fields, filters=filters or {}, order_by="modified desc", limit_page_length=limit)
 	except frappe.PermissionError:
 		return []
 
 
-def _all(doctype, fields, filters=None, limit=500):
+def _all(doctype, fields, filters=None, limit=10000):
 	return frappe.get_all(doctype, fields=fields, filters=filters or {}, order_by="modified desc", limit_page_length=limit)
 
 
 def _hierarchy_options(doctype, fields):
-	if frappe.local.site != ENTRY_EDIT_SITE or not frappe.db.exists("DocType", doctype):
+	if frappe.local.site not in HIERARCHY_SITES or not frappe.db.exists("DocType", doctype):
 		return []
 	return _all(doctype, fields, {"enabled": 1})
 
@@ -1025,7 +1026,7 @@ def _build_purchase_receipt(data):
 	doc.supplier_delivery_note = data.get("supplier_delivery_note")
 	doc.remarks = data.get("remarks")
 	doc.custom_cmr_site = data["site"]
-	if frappe.local.site == ENTRY_EDIT_SITE:
+	if frappe.local.site in HIERARCHY_SITES:
 		site_project = frappe.db.get_value("CMR Site", data["site"], "project")
 		if not site_project or site_project != data["project"]:
 			frappe.throw("Selected Site does not belong to the selected Project")
@@ -1184,7 +1185,7 @@ def _build_pipe_measurement(data):
 	doc.contractor_assignment = assignment.name
 	doc.contractor_warehouse = assignment.contractor_warehouse
 	doc.pipe_width = flt(data.get("pipe_width"))
-	strict_calculations = frappe.local.site == ENTRY_EDIT_SITE
+	strict_calculations = frappe.local.site in HIERARCHY_SITES
 	for row in data.get("segments") or []:
 		if strict_calculations or (row.get("pipe_item") and flt(row.get("actual_length")) > 0):
 			doc.append("segments", row)

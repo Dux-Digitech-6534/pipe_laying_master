@@ -10,10 +10,10 @@ MEASUREMENT_PRECISION = 3
 
 class CMRPipeLayingMeasurement(Document):
 	def validate(self):
-		from cmr_pipe_laying_master.services.hierarchy import RAISONI_SITE, validate_location_hierarchy
+		from cmr_pipe_laying_master.services.hierarchy import PARITY_SITES, validate_location_hierarchy
 
 		validate_location_hierarchy(self.project, self.site, self.zone, self.village)
-		strict_calculations = frappe.local.site == RAISONI_SITE
+		strict_calculations = frappe.local.site in PARITY_SITES
 		self._validate_segments(strict_calculations)
 		if strict_calculations:
 			self._validate_fittings()

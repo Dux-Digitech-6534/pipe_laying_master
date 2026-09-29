@@ -14,10 +14,16 @@ function goTo(pageKey, recordName = "") {
 }
 const simpleMasterSites = new Set([
   "jewipl.duxdigitech.in",
+  "cmr.waterhsc.in",
   "raisonigroup.duxdigitech.in",
 ]);
 const simpleMasters = computed(() => simpleMasterSites.has(props.bootstrap?.site));
-const raisoniMasterEditing = computed(() => props.bootstrap?.site === "raisonigroup.duxdigitech.in");
+const raisoniMasterEditing = computed(() => hierarchyMasterSites.has(props.bootstrap?.site));
+const hierarchyMasterSites = new Set([
+  "raisonigroup.duxdigitech.in",
+  "cmr.waterhsc.in",
+]);
+const zoneVillageMastersVisible = computed(() => hierarchyMasterSites.has(props.bootstrap?.site));
 
 const pages = {
   dashboard: ["Dashboard", "Project execution and material overview"],
@@ -64,7 +70,7 @@ const financialYear = computed(() => props.bootstrap?.financial_year || "FY 26-2
     :company="company"
     :financial-year="financialYear"
     :simple-masters="simpleMasters"
-    :hierarchy-masters="raisoniMasterEditing"
+    :hierarchy-masters="raisoniMasterEditing" :zone-village-masters="zoneVillageMastersVisible"
     @navigate="goTo($event)"
   >
     <Dashboard v-if="currentPage === 'dashboard'" :user="user" :metrics="bootstrap.metrics" :recent-activity="bootstrap.recent_activity" @navigate="goTo" />

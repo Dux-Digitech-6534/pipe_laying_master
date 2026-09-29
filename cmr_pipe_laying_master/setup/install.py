@@ -78,9 +78,9 @@ def after_migrate():
 def sync_power_app_foundation():
 	create_custom_fields(CUSTOM_FIELDS, update=True)
 	_sync_stock_entry_types()
-	from cmr_pipe_laying_master.services.hierarchy import RAISONI_SITE
+	from cmr_pipe_laying_master.services.hierarchy import PARITY_SITES
 	from cmr_pipe_laying_master.setup.workflow import disable_workflow, sync_workflow
-	workflow = disable_workflow() if frappe.local.site == RAISONI_SITE else sync_workflow()
+	workflow = disable_workflow() if frappe.local.site in PARITY_SITES else sync_workflow()
 	valve_gps = configure_raisoni_valve_gps()
 	cleanup = remove_obsolete_role_configuration()
 	frappe.clear_cache()
@@ -95,9 +95,9 @@ def sync_power_app_foundation():
 
 def configure_raisoni_valve_gps():
 	"""Allow Raisoni Valve drafts without GPS; submit validation remains authoritative."""
-	from cmr_pipe_laying_master.services.hierarchy import RAISONI_SITE
+	from cmr_pipe_laying_master.services.hierarchy import PARITY_SITES
 
-	if frappe.local.site != RAISONI_SITE:
+	if frappe.local.site not in PARITY_SITES:
 		return {"updated": False, "reason": "not Raisoni"}
 
 	from frappe.custom.doctype.property_setter.property_setter import make_property_setter

@@ -6,8 +6,15 @@ import frappe
 SIMPLE_MASTER_SITES = {
 	"jewipl.duxdigitech.in",
 	"raisonigroup.duxdigitech.in",
+	"cmr.waterhsc.in",
 }
 MASTER_EDIT_SITE = "raisonigroup.duxdigitech.in"
+HIERARCHY_MASTER_SITES = {MASTER_EDIT_SITE, "cmr.waterhsc.in"}
+SPECIAL_ATTRIBUTES = {
+	"MOC": ("Item", "custom_cmr_moc"),
+	"Class": ("Item", "custom_cmr_pressure_rating"),
+	"Material Type": ("Item", "custom_cmr_material_type"),
+}
 EDITABLE_MASTERS = {
 	"master-project": ("Project", ("name", "project_name")),
 	"master-site": ("CMR Site", ("name", "site_name", "project")),
@@ -47,7 +54,12 @@ def get_master_options():
 @frappe.whitelist()
 def get_master_document(master_type, record_name):
 	_check_signed_in()
-	_check_master_edit_site()
+	_check_master_edit_site(master_type)
+	if master_type == "master-attributes" and record_name in SPECIAL_ATTRIBUTES:
+		target_doctype, fieldname = SPECIAL_ATTRIBUTES[record_name]
+		field = frappe.get_meta(target_doctype).get_field(fieldname)
+		values = [v.strip() for v in ((field.options if field else "") or "").splitlines() if v.strip()]
+		return {"name": record_name, "attribute_name": record_name, "numeric_values": 0, "values": ", ".join(values)}
 	if master_type not in EDITABLE_MASTERS:
 		frappe.throw("This CMR master cannot be edited from the portal")
 	doctype, fields = EDITABLE_MASTERS[master_type]
@@ -88,11 +100,11 @@ def get_master_records(master_type, search="", start=0, page_length=50):
 	_check_signed_in()
 	configs = {
 		"master-project": ("Project", ["name", "project_name"], ["name", "project_name"]),
-		"master-site": ("CMR Site", ["name", "site_name", "project"], ["name", "site_name", "project"]),
-		"master-zone": ("CMR Zone", ["name", "zone_name", "project", "site", "enabled"], ["name", "zone_name", "project", "site"]),
-		"master-village": ("CMR Village", ["name", "village_name", "project", "site", "zone", "enabled"], ["name", "village_name", "project", "site", "zone"]),
+		"master-site": ("CMR Site", ["name", "site_name", "project.project_name as project"], ["name", "site_name", "project"]),
+		"master-zone": ("CMR Zone", ["name", "zone_name", "project.project_name as project", "site", "enabled"], ["name", "zone_name", "project", "site"]),
+		"master-village": ("CMR Village", ["name", "village_name", "project.project_name as project", "site", "zone", "enabled"], ["name", "village_name", "project", "site", "zone"]),
 		"master-material": ("Item", ["name", "item_code", "item_name", "item_group", "stock_uom", "disabled"], ["name", "item_code", "item_name", "item_group"]),
-		"master-contractor": ("CMR Contractor Assignment", ["name", "contractor", "project", "site", "work_type", "active"], ["name", "contractor", "project", "site", "work_type"]),
+		"master-contractor": ("CMR Contractor Assignment", ["name", "contractor", "project.project_name as project", "site", "work_type", "active"], ["name", "contractor", "project", "site", "work_type"]),
 		"master-supplier": ("Supplier", ["name", "supplier_name", "supplier_group", "supplier_type"], ["name", "supplier_name", "supplier_group", "supplier_type"]),
 		"master-store": ("Warehouse", ["name", "warehouse_name", "company", "parent_warehouse"], ["name", "warehouse_name"]),
 		"master-attributes": ("Item Attribute", ["name", "attribute_name", "numeric_values"], ["name", "attribute_name"]),
@@ -100,7 +112,7 @@ def get_master_records(master_type, search="", start=0, page_length=50):
 	if master_type not in configs:
 		frappe.throw("Unsupported master list")
 	if master_type in ("master-zone", "master-village"):
-		_check_master_edit_site()
+		_check_master_edit_site(master_type)
 	doctype, fields, search_fields = configs[master_type]
 	base_filters = {"is_group": 0} if master_type == "master-store" else {}
 	search = (search or "").strip()
@@ -110,7 +122,7 @@ def get_master_records(master_type, search="", start=0, page_length=50):
 		fields=fields,
 		filters=base_filters,
 		or_filters=filters,
-		order_by="modified desc",
+		order_by=f"`tab{doctype}`.modified desc",
 		start=max(int(start or 0), 0),
 		page_length=min(max(int(page_length or 50), 1), 200),
 	)
@@ -118,6 +130,14 @@ def get_master_records(master_type, search="", start=0, page_length=50):
 		count = len(frappe.get_list(doctype, fields=["name"], filters=base_filters, or_filters=filters, limit_page_length=100000))
 	else:
 		count = len(frappe.get_list(doctype, fields=["name"], filters=base_filters, limit_page_length=100000))
+	if master_type == "master-attributes" and int(start or 0) == 0:
+		synthetic = [
+			{"name": key, "attribute_name": key, "numeric_values": 0}
+			for key in SPECIAL_ATTRIBUTES
+			if not search or search.lower() in key.lower()
+		]
+		records = synthetic + list(records)
+		count += len(synthetic)
 	return {"records": records, "total": count}
 
 
@@ -126,13 +146,22 @@ def _check_signed_in():
 		frappe.throw("Please sign in to use CMR masters", frappe.PermissionError)
 
 
-def _check_master_edit_site():
-	if frappe.local.site != MASTER_EDIT_SITE:
+def _check_master_edit_site(master_type=None):
+	if frappe.local.site not in HIERARCHY_MASTER_SITES:
 		frappe.throw("CMR portal editing is enabled only on the Raisoni site", frappe.PermissionError)
 
 
 def _update_master(master_type, record_name, data):
-	_check_master_edit_site()
+	_check_master_edit_site(master_type)
+	if master_type == "master-attributes" and record_name in SPECIAL_ATTRIBUTES:
+		_required(data, "values")
+		target_doctype, fieldname = SPECIAL_ATTRIBUTES[record_name]
+		values = _attribute_values(data["values"])
+		custom_field_name = f"{target_doctype}-{fieldname}"
+		frappe.db.set_value("Custom Field", custom_field_name, "options", "\n".join(values))
+		frappe.clear_cache(doctype=target_doctype)
+		frappe.db.commit()
+		return {"name": record_name, "doctype": "Custom Field", "action": "updated"}
 	if master_type not in EDITABLE_MASTERS:
 		frappe.throw("This CMR master cannot be edited from the portal")
 	doctype = EDITABLE_MASTERS[master_type][0]
@@ -185,12 +214,12 @@ def _update_master(master_type, record_name, data):
 	return {"name": doc.name, "doctype": doc.doctype, "action": "updated"}
 
 
-def _list(doctype, fields, filters=None):
-	return frappe.get_list(doctype, fields=fields, filters=filters or {}, order_by="modified desc", limit_page_length=1000)
+def _list(doctype, fields, filters=None, limit=10000):
+	return frappe.get_list(doctype, fields=fields, filters=filters or {}, order_by="modified desc", limit_page_length=limit)
 
 
 def _raisoni_master_list(doctype, fields):
-	if frappe.local.site != MASTER_EDIT_SITE or not frappe.db.exists("DocType", doctype):
+	if frappe.local.site not in HIERARCHY_MASTER_SITES or not frappe.db.exists("DocType", doctype):
 		return []
 	return _list(doctype, fields, {"enabled": 1})
 
@@ -240,7 +269,7 @@ def _project_full(data):
 def _site(data):
 	if frappe.local.site not in SIMPLE_MASTER_SITES:
 		return _site_full(data)
-	if frappe.local.site == MASTER_EDIT_SITE:
+	if frappe.local.site in HIERARCHY_MASTER_SITES:
 		_required(data, "site_name", "project")
 		doc = frappe.new_doc("CMR Site")
 		doc.site_name = data["site_name"]
@@ -259,7 +288,7 @@ def _site(data):
 
 
 def _zone(data):
-	_check_master_edit_site()
+	_check_master_edit_site("master-zone")
 	_required(data, "zone_name", "project", "site")
 	doc = frappe.new_doc("CMR Zone")
 	for field in ("zone_name", "project", "site", "enabled"):
@@ -268,7 +297,7 @@ def _zone(data):
 
 
 def _village(data):
-	_check_master_edit_site()
+	_check_master_edit_site("master-village")
 	_required(data, "village_name", "project", "site", "zone")
 	doc = frappe.new_doc("CMR Village")
 	for field in ("village_name", "project", "site", "zone", "enabled"):
@@ -340,6 +369,8 @@ def _attribute_values(values):
 
 def _attribute(data):
 	_required(data, "attribute_name", "values")
+	if data["attribute_name"] in SPECIAL_ATTRIBUTES:
+		frappe.throw(f"\"{data['attribute_name']}\" is a built-in CMR attribute - edit it from the list instead of creating a new one.")
 	doc = frappe.new_doc("Item Attribute")
 	doc.attribute_name = data["attribute_name"]
 	doc.numeric_values = 0

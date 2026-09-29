@@ -5,7 +5,7 @@ from frappe.utils import flt
 
 class CMRValveInstallation(Document):
 	def validate(self):
-		from cmr_pipe_laying_master.services.hierarchy import RAISONI_SITE, validate_location_hierarchy, validate_measurement_location
+		from cmr_pipe_laying_master.services.hierarchy import PARITY_SITES, validate_location_hierarchy, validate_measurement_location
 
 		validate_location_hierarchy(self.project, self.site, self.zone, self.village)
 		validate_measurement_location(
@@ -24,7 +24,7 @@ class CMRValveInstallation(Document):
 		if item.disabled or not item.is_stock_item or not item.stock_uom:
 			frappe.throw("Select an enabled stock Valve Item with a Stock UOM")
 		self.uom = item.stock_uom
-		if frappe.local.site == RAISONI_SITE:
+		if frappe.local.site in PARITY_SITES:
 			from cmr_pipe_laying_master.services.stock import get_item_operational_details, validate_execution_item_type
 
 			details = get_item_operational_details(self.valve_item, self.contractor_warehouse)
@@ -40,7 +40,7 @@ class CMRValveInstallation(Document):
 		if not self._segment_name():
 			frappe.throw("Selected Pipe No does not belong to the selected Pipe Laying Measurement")
 
-		if frappe.local.site == RAISONI_SITE and self.docstatus == 1:
+		if frappe.local.site in PARITY_SITES and self.docstatus == 1:
 			if not self.gps_latitude or not self.gps_longitude:
 				frappe.throw("Please capture GPS location before submitting.")
 			if not -90 <= flt(self.gps_latitude) <= 90:

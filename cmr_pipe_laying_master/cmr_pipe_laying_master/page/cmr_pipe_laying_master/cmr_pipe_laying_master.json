@@ -1,12 +1,21 @@
 {
  "content": null,
+ "creation": "2026-09-11 12:45:03.698543",
+ "docstatus": 0,
  "doctype": "Page",
+ "idx": 0,
+ "modified": "2026-09-11 16:36:21.120954",
+ "modified_by": "Administrator",
  "module": "CMR Pipe Laying Master",
  "name": "cmr-pipe-laying-master",
+ "owner": "Administrator",
  "page_name": "cmr-pipe-laying-master",
  "roles": [
   {
    "role": "System Manager"
+  },
+  {
+   "role": "CMR Admin"
   }
  ],
  "script": null,

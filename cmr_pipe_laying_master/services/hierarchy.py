@@ -2,11 +2,12 @@ import frappe
 
 
 RAISONI_SITE = "raisonigroup.duxdigitech.in"
+PARITY_SITES = {RAISONI_SITE, "cmr.waterhsc.in"}
 
 
 def validate_location_hierarchy(project, site, zone, village):
 	"""Validate the selected Raisoni location chain without changing other sites."""
-	if frappe.local.site != RAISONI_SITE:
+	if frappe.local.site not in PARITY_SITES:
 		return
 
 	site_values = frappe.db.get_value("CMR Site", site, ["project", "status"], as_dict=True)
@@ -43,7 +44,7 @@ def validate_measurement_location(
 	contractor_assignment=None,
 ):
 	"""Require a submitted measurement from the selected Raisoni location chain."""
-	if frappe.local.site != RAISONI_SITE:
+	if frappe.local.site not in PARITY_SITES:
 		return
 
 	measurement = frappe.db.get_value(
