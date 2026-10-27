@@ -15,18 +15,26 @@ def get_bootstrap():
 		"financial_year": frappe.defaults.get_global_default("fiscal_year"),
 		"metrics": _get_metrics(),
 		"recent_activity": _get_recent_activity(),
+		"projects": _get_projects(),
 	}
+
+
+def _get_projects():
+	"""Open projects offered by the header Project selector."""
+	try:
+		return frappe.get_list("Project", fields=["name", "project_name"], filters={"status": "Open"}, order_by="project_name asc", limit_page_length=500)
+	except frappe.PermissionError:
+		return []
 
 
 def _get_metrics():
 	from frappe.utils import get_first_day, nowdate
 
+	from cmr_pipe_laying_master.api.entries import _cmr_receipt_names
+
 	return {
 		"pending_approvals": frappe.db.count("CMR Pipe Laying Measurement", {"status": "Pending Approval"}),
-		"material_inward_this_month": frappe.db.count(
-			"Purchase Receipt",
-			{"docstatus": 1, "posting_date": [">=", get_first_day(nowdate())], "custom_cmr_site": ["is", "set"]},
-		),
+		"material_inward_this_month": len(_cmr_receipt_names({"docstatus": 1, "posting_date": [">=", get_first_day(nowdate())]})),
 		"pipe_laying_completed": frappe.db.count("CMR Pipe Laying Measurement", {"docstatus": 1}),
 		"pending_restoration": frappe.db.count(
 			"CMR Pipe Segment", {"restoration_required": "Yes", "restoration_status": "Pending"}

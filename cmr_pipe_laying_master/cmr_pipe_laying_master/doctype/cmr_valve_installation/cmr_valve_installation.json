@@ -1,6 +1,6 @@
 {
  "actions": [], "autoname": "format:CMR-VAL-{YYYY}-{#####}", "doctype": "DocType", "engine": "InnoDB",
- "field_order": ["installation_date", "company", "project", "site", "zone", "village", "pipe_measurement", "pipe_no", "contractor_assignment", "contractor_warehouse", "valve_section", "valve_item", "quantity", "uom", "moc", "pressure_rating", "diameter", "current_stock", "chamber_size", "specific_location", "gps_latitude", "gps_longitude", "gps_accuracy", "fittings_section", "fittings", "total_fitting_qty", "status", "remarks", "stock_entry"],
+ "field_order": ["installation_date", "company", "project", "site", "zone", "village", "pipe_measurement", "pipe_no", "contractor_assignment", "contractor_warehouse", "valve_section", "valve_item", "sub_category", "quantity", "uom", "moc", "pressure_rating", "size", "diameter", "current_stock", "chamber_size", "specific_location", "gps_latitude", "gps_longitude", "gps_accuracy", "fittings_section", "fittings", "total_fitting_qty", "status", "remarks", "stock_entry"],
  "fields": [
   {"default": "Today", "fieldname": "installation_date", "fieldtype": "Date", "in_list_view": 1, "label": "Installation Date", "reqd": 1},
   {"fieldname": "company", "fieldtype": "Link", "label": "Company", "options": "Company", "reqd": 1},
@@ -14,10 +14,12 @@
   {"fetch_from": "contractor_assignment.contractor_warehouse", "fieldname": "contractor_warehouse", "fieldtype": "Link", "label": "Contractor Warehouse", "options": "Warehouse", "read_only": 1, "reqd": 1},
   {"fieldname": "valve_section", "fieldtype": "Section Break", "label": "Valve Details"},
   {"fieldname": "valve_item", "fieldtype": "Link", "in_list_view": 1, "label": "Valve Item", "options": "Item", "reqd": 1},
+  {"fieldname": "sub_category", "fieldtype": "Data", "label": "Sub Category", "read_only": 1},
   {"default": "1", "fieldname": "quantity", "fieldtype": "Float", "in_list_view": 1, "label": "Quantity", "reqd": 1},
   {"default": "Nos", "fieldname": "uom", "fieldtype": "Link", "label": "UOM", "options": "UOM", "reqd": 1},
   {"fieldname": "moc", "fieldtype": "Data", "label": "MOC", "read_only": 1},
   {"fieldname": "pressure_rating", "fieldtype": "Data", "label": "Class / Specification", "read_only": 1},
+  {"fieldname": "size", "fieldtype": "Data", "label": "Size", "read_only": 1},
   {"fieldname": "diameter", "fieldtype": "Float", "label": "Diameter / Size", "read_only": 1},
   {"fieldname": "current_stock", "fieldtype": "Float", "label": "Current Contractor Stock", "read_only": 1},
   {"fieldname": "chamber_size", "fieldtype": "Data", "label": "Valve Chamber Size", "reqd": 1},

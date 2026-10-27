@@ -32,6 +32,7 @@ class CMRValveInstallation(Document):
 			self.moc = details.moc
 			self.pressure_rating = details.pressure_rating
 			self.diameter = details.diameter
+			self.size = details.size
 			self.current_stock = details.current_stock
 			self._validate_fittings(get_item_operational_details, validate_execution_item_type)
 			self.total_fitting_qty = flt(sum(flt(row.quantity) for row in self.fittings), 3)
@@ -81,6 +82,7 @@ class CMRValveInstallation(Document):
 			row.moc = details.moc
 			row.pressure_rating = details.pressure_rating
 			row.diameter = details.diameter
+			row.size = details.size
 			row.current_stock = details.current_stock
 
 	def _segment_name(self):

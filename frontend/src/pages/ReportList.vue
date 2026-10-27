@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
 import PageHeader from "../components/common/PageHeader.vue";
+import { activeProject } from "../projectContext.js";
 
 const props = defineProps({ pageKey: String, title: String, description: String });
 const records = ref([]);
@@ -19,7 +20,7 @@ const columns = computed(() => ({
     { key: "site", label: "Site" },
     { key: "laying_date", label: "Date" },
     { key: "type_of_work", label: "Type of Work" },
-    { key: "contractor_assignment", label: "Contractor" },
+    { key: "contractor_assignment", label: "Contractor/Supplier" },
     { key: "status", label: "Status", status: true },
   ],
   "material-movement": [
@@ -77,6 +78,7 @@ async function load(append = false) {
   try {
     const result = await call("cmr_pipe_laying_master.api.entries.get_report_records", {
       report_type: props.pageKey,
+      project: activeProject.value,
       search: search.value,
       start: append ? records.value.length : 0,
       page_length: 50,
@@ -95,6 +97,7 @@ watch(search, () => {
   searchTimer = setTimeout(() => load(false), 300);
 });
 watch(() => props.pageKey, () => { search.value = ""; load(false); });
+watch(activeProject, () => load(false));
 onMounted(() => load(false));
 </script>
 

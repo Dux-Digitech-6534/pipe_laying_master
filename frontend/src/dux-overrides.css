@@ -117,6 +117,8 @@ body.cmr-hide-native-sidebar .desk-sidebar { display: none !important; }
 .cmr-line-table td:first-child .dux-search-select { min-width: 245px; }
 .cmr-line-table td.cmr-col-wide { min-width: 220px; }
 .cmr-line-table td.cmr-col-wide .dux-search-select { min-width: 220px; }
+.cmr-valve-fittings-table td.cmr-col-narrow { min-width: 0; width: 64px; }
+.cmr-valve-fittings-table td.cmr-col-narrow input { min-width: 0; width: 100%; padding: 6px 4px; }
 .cmr-line-table select:disabled { background: var(--bg-sunken); color: var(--text-muted); opacity: 1; cursor: not-allowed; }
 .cmr-document-fields:disabled .cmr-line-table { pointer-events: auto; }
 .cmr-document-fields:disabled .cmr-line-table table { pointer-events: none; }
@@ -158,15 +160,15 @@ body.cmr-hide-native-sidebar .desk-sidebar { display: none !important; }
 .cmr-material-items-table td select,
 .cmr-material-items-table td:first-child select,
 .cmr-material-items-table .dux-search-select { width: 100%; min-width: 0 !important; }
-.cmr-material-items-table th:nth-child(1) { width: 14%; }
-.cmr-material-items-table th:nth-child(2) { width: 18%; }
+.cmr-material-items-table th:nth-child(1) { width: 11%; }
+.cmr-material-items-table th:nth-child(2) { width: 9%; }
 .cmr-material-items-table th:nth-child(3),
 .cmr-material-items-table th:nth-child(4),
 .cmr-material-items-table th:nth-child(5) { width: 8%; }
-.cmr-material-items-table th:nth-child(6),
-.cmr-material-items-table th:nth-child(7),
-.cmr-material-items-table th:nth-child(8) { width: 8%; }
-.cmr-material-items-table th:nth-last-child(3) { width: 12%; }
+.cmr-material-items-table th:nth-child(6) { width: 7%; }
+.cmr-material-items-table th:nth-child(7) { width: 20%; }
+.cmr-material-items-table th:nth-child(8) { width: 7%; }
+.cmr-material-items-table th:nth-last-child(3) { width: 8%; }
 .cmr-material-items-table th:nth-last-child(2) { width: 7%; }
 .cmr-material-items-table th:last-child { width: 4%; }
 

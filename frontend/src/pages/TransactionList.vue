@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
 import PageHeader from "../components/common/PageHeader.vue";
+import { activeProject } from "../projectContext.js";
 
 const props = defineProps({ pageKey: String, title: String, description: String, editable: Boolean });
 const emit = defineEmits(["create", "edit"]);
@@ -32,7 +33,7 @@ function label(row) { return row.docstatus === 0 ? "Draft" : row.docstatus === 1
 async function load(append = false) {
   loading.value = true; error.value = "";
   try {
-    const result = await call("cmr_pipe_laying_master.api.entries.get_entry_records", { entry_type: props.pageKey, search: search.value, status: status.value, start: append ? records.value.length : 0, page_length: 50 });
+    const result = await call("cmr_pipe_laying_master.api.entries.get_entry_records", { entry_type: props.pageKey, search: search.value, status: status.value, start: append ? records.value.length : 0, page_length: 50, project: activeProject.value });
     records.value = append ? [...records.value, ...(result.records || [])] : (result.records || []);
     total.value = result.total || 0;
   } catch (e) { error.value = "Could not load records. Please check permissions and connection."; }
@@ -46,6 +47,7 @@ function open(row) {
   if (window.frappe) window.frappe.set_route("Form", row.doctype, row.name);
 }
 watch([search, status], () => { clearTimeout(timer); timer = setTimeout(() => load(false), 250); });
+watch(activeProject, () => load(false));
 onMounted(() => load(false));
 </script>
 

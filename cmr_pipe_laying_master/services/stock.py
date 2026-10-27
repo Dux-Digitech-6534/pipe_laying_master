@@ -3,6 +3,7 @@ from collections import defaultdict
 import frappe
 from frappe.utils import flt
 from erpnext.stock.utils import get_stock_balance
+from cmr_pipe_laying_master.services.sizes import item_size_text
 
 
 ENTRY_TYPES = {
@@ -96,6 +97,7 @@ def get_item_operational_details(item_code, warehouse=None):
 		"moc": item.get("custom_cmr_moc") if item.meta.has_field("custom_cmr_moc") else "",
 		"pressure_rating": item.get("custom_cmr_pressure_rating") if item.meta.has_field("custom_cmr_pressure_rating") else "",
 		"diameter": flt(item.get("custom_cmr_diameter")) if item.meta.has_field("custom_cmr_diameter") else 0,
+		"size": item_size_text(item),
 		"current_stock": flt(get_stock_balance(item_code, warehouse), 3) if warehouse else 0,
 	})
 	for row in frappe.get_all(

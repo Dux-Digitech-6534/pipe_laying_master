@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
 import PageHeader from "../components/common/PageHeader.vue";
+import { activeProject } from "../projectContext.js";
 
 const props = defineProps({ pageKey: String, title: String, description: String, editable: Boolean });
 const emit = defineEmits(["create", "edit"]);
@@ -40,20 +41,30 @@ const columns = computed(() => ({
     { key: "disabled", label: "Status", status: true },
   ],
   "master-contractor": [
-    { key: "contractor", label: "Contractor" },
+    { key: "contractor", label: "Contractor/Supplier" },
     { key: "project", label: "Project" },
     { key: "site", label: "Site" },
     { key: "work_type", label: "Work Type" },
     { key: "active", label: "Status", enabledStatus: true },
   ],
   "master-supplier": [
-    { key: "supplier_name", label: "Supplier Name" },
-    { key: "supplier_group", label: "Supplier Group" },
-    { key: "supplier_type", label: "Supplier Type" },
+    { key: "supplier_name", label: "Contractor/Supplier Name" },
+    { key: "supplier_group", label: "Contractor/Supplier Group" },
+    { key: "supplier_type", label: "Contractor/Supplier Type" },
+    { key: "custom_cmr_work_order_no", label: "Work Order No" },
   ],
   "master-attributes": [
     { key: "attribute_name", label: "Attribute Name" },
     { key: "numeric_values", label: "Value Type", numericStatus: true },
+  ],
+  "master-item-subcategory": [
+    { key: "category", label: "Category" },
+    { key: "subcategory_name", label: "Sub Category Name" },
+    { key: "enabled", label: "Status", enabledStatus: true },
+  ],
+  "master-contractor-warehouse": [
+    { key: "contractor", label: "Contractor/Supplier" },
+    { key: "warehouse", label: "Warehouse" },
   ],
   "master-store": [
     { key: "warehouse_name", label: "Store Name" },
@@ -76,6 +87,7 @@ async function load(append = false) {
   try {
     const result = await call("cmr_pipe_laying_master.api.masters.get_master_records", {
       master_type: props.pageKey,
+      project: activeProject.value,
       search: search.value,
       start: append ? records.value.length : 0,
       page_length: 50,
@@ -94,6 +106,7 @@ watch(search, () => {
   searchTimer = setTimeout(() => load(false), 300);
 });
 watch(() => props.pageKey, () => { search.value = ""; load(false); });
+watch(activeProject, () => load(false));
 onMounted(() => load(false));
 </script>
 

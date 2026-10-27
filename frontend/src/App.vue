@@ -4,8 +4,10 @@ import AppShell from "./components/layout/AppShell.vue";
 import Dashboard from "./pages/Dashboard.vue";
 import MasterSetup from "./pages/MasterSetup.vue";
 import PlaceholderPage from "./pages/PlaceholderPage.vue";
+import { setProjectOptions } from "./projectContext.js";
 
 const props = defineProps({ bootstrap: { type: Object, default: () => ({}) } });
+setProjectOptions(props.bootstrap?.projects || []);
 const currentPage = ref("dashboard");
 const openRecordName = ref("");
 function goTo(pageKey, recordName = "") {
@@ -28,7 +30,7 @@ const zoneVillageMastersVisible = computed(() => hierarchyMasterSites.has(props.
 const pages = {
   dashboard: ["Dashboard", "Project execution and material overview"],
   "material-inward": ["Material Inward", "Manage received materials, suppliers and quantity breakup"],
-  "material-issue": ["Material Issue", "Issue project material to stores or contractors"],
+  "material-issue": ["Material Transfer", "Transfer project material to stores or contractors"],
   "material-return": ["Material Return", "Record contractor material returns to project inventory"],
   "pipe-laying": ["Pipe Laying Measurement", "Capture measured pipeline execution and completion"],
   valves: ["Valve Details", "Record valve installation against registered pipe segments"],
@@ -39,9 +41,11 @@ const pages = {
   "master-village": ["Village", "Project, site and zone-wise village master records"],
   "master-material": ["Item", "All ERPNext Item master records"],
   "master-contractor": ["Contractor at Site", "Execution contractor and site assignments"],
-  "master-supplier": ["Supplier / Contractor", "Material inward supplier master"],
+  "master-supplier": ["Contractor/Supplier", "Contractor and supplier master data"],
   "master-store": ["Store", "Project and contractor stock locations"],
   "master-attributes": ["Material Attributes", "Reusable material specifications and UOM values"],
+  "master-item-subcategory": ["Sub Category", "Category-wise item subcategory list"],
+  "master-contractor-warehouse": ["Contractor Warehouse", "Maps each contractor to the warehouse holding their stock"],
   "pipe-register": ["Pipe Laying Register", "Submitted pipe measurements"],
   "material-movement": ["Material Movement", "Stock movement register"],
   "material-stock": ["Material Stock", "Project and contractor stock visibility"],

@@ -113,13 +113,13 @@ onMounted(load);
           <label><span>Company</span><input :value="model.company" readonly /></label>
           <label><span>Project</span><input :value="model.project" readonly /></label>
           <label><span>Site</span><input :value="model.site" readonly /></label>
-          <label><span>Receiving Warehouse</span><input :value="model.warehouse" readonly /></label>
+          <label><span>Receiving Warehouse</span><input :value="model.warehouse_label || model.warehouse" readonly /></label>
         </div>
       </div>
 
       <div class="cmr-form-section">
         <div class="cmr-section-title"><span>2</span><div><b>Return Items</b><small>Select partial or full quantities. ERPNext validates available return quantity again on the server.</small></div></div>
-        <div class="cmr-return-table-wrap"><table class="cmr-return-table"><thead><tr><th>Item</th><th>Warehouse</th><th>UOM</th><th>Rate</th><th>Received Qty</th><th>Already Returned</th><th>Available Qty</th><th>Return Qty</th></tr></thead><tbody><tr v-for="row in model.items" :key="row.source_item"><td><b>{{ row.item_code }}</b><small>{{ row.item_name }}</small></td><td>{{ row.warehouse }}</td><td>{{ row.uom }}</td><td>{{ Number(row.rate).toFixed(2) }}</td><td>{{ row.received_qty }}</td><td>{{ row.already_returned_qty }}</td><td>{{ row.available_qty }}</td><td><input v-model.number="row.return_qty" type="number" min="0" :max="row.available_qty" step="0.001" @change="normalizeQty(row)" /></td></tr></tbody></table></div>
+        <div class="cmr-return-table-wrap"><table class="cmr-return-table"><thead><tr><th>Item</th><th>Warehouse</th><th>UOM</th><th>Rate</th><th>Received Qty</th><th>Already Returned</th><th>Available Qty</th><th>Return Qty</th></tr></thead><tbody><tr v-for="row in model.items" :key="row.source_item"><td><b>{{ row.item_code }}</b><small>{{ row.item_name }}</small></td><td>{{ row.warehouse_label || row.warehouse }}</td><td>{{ row.uom }}</td><td>{{ Number(row.rate).toFixed(2) }}</td><td>{{ row.received_qty }}</td><td>{{ row.already_returned_qty }}</td><td>{{ row.available_qty }}</td><td><input v-model.number="row.return_qty" type="number" min="0" :max="row.available_qty" step="0.001" @change="normalizeQty(row)" /></td></tr></tbody></table></div>
         <div class="cmr-return-total">Total Return Qty <b>{{ totalReturnQty.toFixed(3) }}</b></div>
       </div>
 

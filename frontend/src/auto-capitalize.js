@@ -4,7 +4,7 @@
 // Vue's own v-model listener reads the value) rather than per-field, since
 // this behaviour is meant to apply everywhere text is typed, not just Remarks.
 
-const SKIP_INPUT_TYPES = ["number", "date", "time", "datetime-local", "month", "week", "checkbox", "radio", "file", "hidden", "color", "range"];
+const SKIP_INPUT_TYPES = ["number", "date", "time", "datetime-local", "month", "week", "checkbox", "radio", "file", "hidden", "color", "range", "email", "password", "url"];
 
 let attachedElement = null;
 

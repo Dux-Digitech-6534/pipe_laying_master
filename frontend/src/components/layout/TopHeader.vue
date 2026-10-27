@@ -1,4 +1,6 @@
 <script setup>
+import { activeProject, chooseProject, projectOptions } from "../../projectContext.js";
+
 const props = defineProps({
   pageTitle: { type: String, required: true },
   user: { type: String, required: true },
@@ -14,6 +16,8 @@ function reloadPage() { window.location.reload(); }
   <header class="cmr-topbar">
     <div class="cmr-top-left"><button class="cmr-icon-button" type="button" aria-label="Toggle navigation" @click="$emit('toggle-sidebar')">☰</button><div class="cmr-breadcrumb"><span>Pipe Laying</span><i>/</i><b>{{ pageTitle }}</b></div></div>
     <div class="cmr-top-right">
+      <label class="cmr-context-field is-company"><small>COMPANY</small><select disabled :title="company"><option>{{ company }}</option></select></label>
+      <label class="cmr-context-field"><small>PROJECT</small><select :value="activeProject" @change="chooseProject($event.target.value)"><option value="">All Projects</option><option v-for="row in projectOptions" :key="row.name" :value="row.name">{{ row.project_name || row.name }}</option></select></label>
       <div class="cmr-meta"><small>FINANCIAL YEAR</small><b>{{ financialYear }}</b></div>
       <button class="cmr-icon-button" type="button" title="Refresh" aria-label="Refresh" @click="reloadPage">↻</button>
       <button class="cmr-icon-button" type="button" title="Notifications" aria-label="Notifications">○</button>

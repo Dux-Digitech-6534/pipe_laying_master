@@ -14,12 +14,12 @@ export default defineConfig({
       entry: resolve(__dirname, "src/main.js"),
       name: "CMRPipeLayingMaster",
       formats: ["iife"],
-      fileName: () => "cmr-pipe-laying-master-v61.js",
+      fileName: () => "cmr-pipe-laying-master-v88.js",
     },
     rollupOptions: {
       output: {
         footer: "window.CMRPipeLayingMaster = CMRPipeLayingMaster;",
-        assetFileNames: (assetInfo) => assetInfo.name === "style.css" ? "cmr-pipe-laying-master-v61.css" : "[name][extname]",
+        assetFileNames: (assetInfo) => assetInfo.name === "style.css" ? "cmr-pipe-laying-master-v88.css" : "[name][extname]",
       },
     },
   },

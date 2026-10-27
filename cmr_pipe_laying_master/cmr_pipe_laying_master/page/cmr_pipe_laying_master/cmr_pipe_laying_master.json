@@ -4,7 +4,7 @@
  "docstatus": 0,
  "doctype": "Page",
  "idx": 0,
- "modified": "2026-09-11 16:36:21.120954",
+ "modified": "2026-09-30 14:45:46.627964",
  "modified_by": "Administrator",
  "module": "CMR Pipe Laying Master",
  "name": "cmr-pipe-laying-master",
@@ -16,6 +16,9 @@
   },
   {
    "role": "CMR Admin"
+  },
+  {
+   "role": "CMR Pipe Laying User"
   }
  ],
  "script": null,

@@ -2,6 +2,8 @@ import json
 
 import frappe
 
+from cmr_pipe_laying_master.services.sizes import first_number
+
 
 SIMPLE_MASTER_SITES = {
 	"jewipl.duxdigitech.in",
@@ -20,12 +22,23 @@ EDITABLE_MASTERS = {
 	"master-site": ("CMR Site", ("name", "site_name", "project")),
 	"master-zone": ("CMR Zone", ("name", "zone_name", "project", "site", "enabled")),
 	"master-village": ("CMR Village", ("name", "village_name", "project", "site", "zone", "enabled")),
-	"master-material": ("Item", ("name", "item_code", "item_name", "item_group", "stock_uom", "is_stock_item", "description", "custom_cmr_material_type", "custom_cmr_moc", "custom_cmr_pressure_rating", "custom_cmr_diameter")),
+	"master-material": ("Item", ("name", "item_code", "item_name", "item_group", "stock_uom", "is_stock_item", "description", "custom_cmr_material_type", "custom_cmr_sub_category", "custom_cmr_consumable_type", "custom_cmr_moc", "custom_cmr_pressure_rating", "custom_cmr_diameter", "custom_cmr_size")),
 	"master-contractor": ("CMR Contractor Assignment", ("name", "contractor", "company", "project", "site", "work_type", "contractor_warehouse", "from_date", "to_date", "active")),
-	"master-supplier": ("Supplier", ("name", "supplier_name", "supplier_group", "supplier_type", "mobile_no", "email_id")),
+	"master-supplier": ("Supplier", ("name", "supplier_name", "supplier_group", "supplier_type", "mobile_no", "email_id", "custom_cmr_work_order_no")),
 	"master-store": ("Warehouse", ("name", "warehouse_name", "company", "parent_warehouse")),
 	"master-attributes": ("Item Attribute", ("name", "attribute_name", "numeric_values")),
+	"master-item-subcategory": ("CMR Item Subcategory", ("name", "category", "subcategory_name", "enabled")),
+	"master-contractor-warehouse": ("CMR Contractor Warehouse", ("name", "contractor", "company", "warehouse")),
 }
+
+
+def _supplier_groups():
+	"""Contractor categories first (the site team's list), then the remaining supplier groups."""
+	from cmr_pipe_laying_master.setup.install import CONTRACTOR_CATEGORIES
+
+	rows = _list("Supplier Group", ["name", "supplier_group_name"], {"is_group": 0})
+	order = {name: index for index, name in enumerate(CONTRACTOR_CATEGORIES)}
+	return sorted(rows, key=lambda row: (order.get(row["name"], len(order)), (row["name"] or "").lower()))
 
 
 @frappe.whitelist()
@@ -44,10 +57,11 @@ def get_master_options():
 		"parent_warehouses": _list("Warehouse", ["name", "warehouse_name", "company"], {"is_group": 1}),
 		"item_groups": _list("Item Group", ["name", "item_group_name"], {"is_group": 0}),
 		"uoms": _list("UOM", ["name", "uom_name"]),
-		"supplier_groups": _list("Supplier Group", ["name", "supplier_group_name"], {"is_group": 0}),
+		"supplier_groups": _supplier_groups(),
 		"users": _list("User", ["name", "full_name"], {"enabled": 1}),
 		"item_attributes": _item_attribute_options(),
 		"select_options": _select_field_options(),
+		"item_subcategories": _list("CMR Item Subcategory", ["name", "category", "subcategory_name", "enabled"]),
 	}
 
 
@@ -85,6 +99,8 @@ def save_master(master_type, payload, record_name=""):
 		"master-supplier": _supplier,
 		"master-store": _warehouse,
 		"master-attributes": _attribute,
+		"master-item-subcategory": _item_subcategory,
+		"master-contractor-warehouse": _contractor_warehouse,
 	}
 	if master_type not in builders:
 		frappe.throw("Unsupported CMR master type")
@@ -96,7 +112,7 @@ def save_master(master_type, payload, record_name=""):
 
 
 @frappe.whitelist()
-def get_master_records(master_type, search="", start=0, page_length=50):
+def get_master_records(master_type, search="", start=0, page_length=50, project=""):
 	_check_signed_in()
 	configs = {
 		"master-project": ("Project", ["name", "project_name"], ["name", "project_name"]),
@@ -105,9 +121,11 @@ def get_master_records(master_type, search="", start=0, page_length=50):
 		"master-village": ("CMR Village", ["name", "village_name", "project.project_name as project", "site", "zone", "enabled"], ["name", "village_name", "project", "site", "zone"]),
 		"master-material": ("Item", ["name", "item_code", "item_name", "item_group", "stock_uom", "disabled"], ["name", "item_code", "item_name", "item_group"]),
 		"master-contractor": ("CMR Contractor Assignment", ["name", "contractor", "project.project_name as project", "site", "work_type", "active"], ["name", "contractor", "project", "site", "work_type"]),
-		"master-supplier": ("Supplier", ["name", "supplier_name", "supplier_group", "supplier_type"], ["name", "supplier_name", "supplier_group", "supplier_type"]),
+		"master-supplier": ("Supplier", ["name", "supplier_name", "supplier_group", "supplier_type", "custom_cmr_work_order_no"], ["name", "supplier_name", "supplier_group", "supplier_type", "custom_cmr_work_order_no"]),
 		"master-store": ("Warehouse", ["name", "warehouse_name", "company", "parent_warehouse"], ["name", "warehouse_name"]),
 		"master-attributes": ("Item Attribute", ["name", "attribute_name", "numeric_values"], ["name", "attribute_name"]),
+		"master-item-subcategory": ("CMR Item Subcategory", ["name", "category", "subcategory_name", "enabled"], ["name", "subcategory_name", "category"]),
+		"master-contractor-warehouse": ("CMR Contractor Warehouse", ["name", "contractor", "company", "warehouse"], ["name", "contractor", "warehouse"]),
 	}
 	if master_type not in configs:
 		frappe.throw("Unsupported master list")
@@ -115,6 +133,8 @@ def get_master_records(master_type, search="", start=0, page_length=50):
 		_check_master_edit_site(master_type)
 	doctype, fields, search_fields = configs[master_type]
 	base_filters = {"is_group": 0} if master_type == "master-store" else {}
+	if project and master_type in ("master-site", "master-zone", "master-village", "master-contractor"):
+		base_filters = {**base_filters, "project": project}
 	search = (search or "").strip()
 	filters = [[doctype, field, "like", f"%{search}%"] for field in search_fields] if search else []
 	records = frappe.get_list(
@@ -130,6 +150,11 @@ def get_master_records(master_type, search="", start=0, page_length=50):
 		count = len(frappe.get_list(doctype, fields=["name"], filters=base_filters, or_filters=filters, limit_page_length=100000))
 	else:
 		count = len(frappe.get_list(doctype, fields=["name"], filters=base_filters, limit_page_length=100000))
+	if master_type in ("master-store", "master-contractor-warehouse") and records:
+		labels = dict(frappe.get_all("Warehouse", fields=["name", "warehouse_name"], as_list=True))
+		label_key = "parent_warehouse" if master_type == "master-store" else "warehouse"
+		for row in records:
+			row[label_key] = labels.get(row.get(label_key), row.get(label_key))
 	if master_type == "master-attributes" and int(start or 0) == 0:
 		synthetic = [
 			{"name": key, "attribute_name": key, "numeric_values": 0}
@@ -193,16 +218,30 @@ def _update_master(master_type, record_name, data):
 		_set_item_classification(doc, data)
 	elif master_type == "master-contractor":
 		_required(data, "contractor", "company", "project", "site", "work_type")
-		for field in ("contractor", "company", "project", "site", "work_type", "contractor_warehouse", "from_date", "to_date"):
+		for field in ("contractor", "company", "project", "site", "work_type", "from_date", "to_date"):
 			doc.set(field, data.get(field))
+		if not doc.contractor_warehouse:
+			doc.contractor_warehouse = _ensure_contractor_warehouse(doc.contractor, doc.company)
 	elif master_type == "master-supplier":
 		_required(data, "supplier_name", "supplier_group")
-		for field in ("supplier_name", "supplier_group", "supplier_type", "mobile_no", "email_id"):
+		for field in ("supplier_name", "supplier_group", "supplier_type", "mobile_no", "email_id", "custom_cmr_work_order_no"):
 			doc.set(field, data.get(field))
 	elif master_type == "master-store":
 		_required(data, "warehouse_name", "company", "parent_warehouse")
+		_ensure_unique_store_name(data["warehouse_name"], data["company"], exclude=doc.name)
 		for field in ("warehouse_name", "company", "parent_warehouse"):
 			doc.set(field, data.get(field))
+	elif master_type == "master-item-subcategory":
+		_required(data, "category", "subcategory_name")
+		doc.category = data["category"]
+		doc.subcategory_name = data["subcategory_name"]
+		doc.enabled = data.get("enabled", 1)
+	elif master_type == "master-contractor-warehouse":
+		_required(data, "contractor", "company")
+		if data["contractor"] != doc.contractor:
+			frappe.throw("Contractor cannot be changed after creation")
+		doc.company = data["company"]
+		doc.warehouse = data.get("warehouse") or _ensure_plain_warehouse(data["contractor"], data["company"])
 	else:
 		_required(data, "attribute_name", "values")
 		doc.attribute_name = data["attribute_name"]
@@ -328,9 +367,14 @@ def _item(data):
 
 
 def _set_item_classification(doc, data):
-	for fieldname in ("custom_cmr_material_type", "custom_cmr_moc", "custom_cmr_pressure_rating", "custom_cmr_diameter"):
+	for fieldname in ("custom_cmr_material_type", "custom_cmr_sub_category", "custom_cmr_consumable_type", "custom_cmr_moc", "custom_cmr_pressure_rating"):
 		if doc.meta.has_field(fieldname):
 			doc.set(fieldname, data.get(fieldname))
+	size = (data.get("custom_cmr_size") or "").strip()
+	if doc.meta.has_field("custom_cmr_size"):
+		doc.custom_cmr_size = size
+	if doc.meta.has_field("custom_cmr_diameter"):
+		doc.custom_cmr_diameter = first_number(size)
 
 
 def _supplier(data):
@@ -341,11 +385,22 @@ def _supplier(data):
 	doc.supplier_type = data.get("supplier_type") or "Company"
 	doc.mobile_no = data.get("mobile_no")
 	doc.email_id = data.get("email_id")
+	if doc.meta.has_field("custom_cmr_work_order_no"):
+		doc.custom_cmr_work_order_no = (data.get("custom_cmr_work_order_no") or "").strip()
 	return doc
+
+
+def _ensure_unique_store_name(warehouse_name, company, exclude=None):
+	filters = {"warehouse_name": (warehouse_name or "").strip(), "company": company}
+	if exclude:
+		filters["name"] = ["!=", exclude]
+	if frappe.db.exists("Warehouse", filters):
+		frappe.throw(f"A store named {filters['warehouse_name']} already exists")
 
 
 def _warehouse(data):
 	_required(data, "warehouse_name", "company", "parent_warehouse")
+	_ensure_unique_store_name(data["warehouse_name"], data["company"])
 	doc = frappe.new_doc("Warehouse")
 	doc.warehouse_name = data["warehouse_name"]
 	doc.company = data["company"]
@@ -354,17 +409,69 @@ def _warehouse(data):
 	return doc
 
 
+def _ensure_plain_warehouse(contractor, company):
+	group_name = f"Contractor Warehouses - {frappe.db.get_value('Company', company, 'abbr')}"
+	if not frappe.db.exists("Warehouse", group_name):
+		root = frappe.db.get_value("Warehouse", {"company": company, "is_group": 1, "parent_warehouse": ["is", "not set"]}, "name")
+		frappe.get_doc({
+			"doctype": "Warehouse", "warehouse_name": "Contractor Warehouses",
+			"company": company, "parent_warehouse": root, "is_group": 1,
+		}).insert(ignore_permissions=True)
+	contractor_name = frappe.db.get_value("Supplier", contractor, "supplier_name") or contractor
+	existing = frappe.db.get_value("Warehouse", {"warehouse_name": contractor_name, "company": company}, "name")
+	if existing:
+		return existing
+	doc = frappe.get_doc({
+		"doctype": "Warehouse", "warehouse_name": contractor_name,
+		"company": company, "parent_warehouse": group_name, "is_group": 0,
+	}).insert(ignore_permissions=True)
+	return doc.name
+
+
+def _ensure_contractor_warehouse(contractor, company):
+	existing_mapping = frappe.db.get_value("CMR Contractor Warehouse", contractor, "warehouse")
+	if existing_mapping:
+		return existing_mapping
+	warehouse_name = _ensure_plain_warehouse(contractor, company)
+	if not frappe.db.exists("CMR Contractor Warehouse", contractor):
+		frappe.get_doc({
+			"doctype": "CMR Contractor Warehouse", "contractor": contractor,
+			"company": company, "warehouse": warehouse_name,
+		}).insert(ignore_permissions=True)
+	return warehouse_name
+
+
+def _contractor_warehouse(data):
+	_required(data, "contractor", "company")
+	doc = frappe.new_doc("CMR Contractor Warehouse")
+	doc.contractor = data["contractor"]
+	doc.company = data["company"]
+	doc.warehouse = data.get("warehouse") or _ensure_plain_warehouse(data["contractor"], data["company"])
+	return doc
+
+
 def _contractor(data):
 	_required(data, "contractor", "company", "project", "site", "work_type")
 	doc = frappe.new_doc("CMR Contractor Assignment")
-	for field in ("contractor", "company", "project", "site", "work_type", "contractor_warehouse", "from_date", "to_date"):
+	for field in ("contractor", "company", "project", "site", "work_type", "from_date", "to_date"):
 		doc.set(field, data.get(field))
 	doc.active = 1
+	if not doc.contractor_warehouse:
+		doc.contractor_warehouse = _ensure_contractor_warehouse(doc.contractor, doc.company)
 	return doc
 
 
 def _attribute_values(values):
 	return list(dict.fromkeys(part.strip() for part in (values or "").split(",") if part.strip()))
+
+
+def _item_subcategory(data):
+	_required(data, "category", "subcategory_name")
+	doc = frappe.new_doc("CMR Item Subcategory")
+	doc.category = data["category"]
+	doc.subcategory_name = data["subcategory_name"]
+	doc.enabled = data.get("enabled", 1)
+	return doc
 
 
 def _attribute(data):

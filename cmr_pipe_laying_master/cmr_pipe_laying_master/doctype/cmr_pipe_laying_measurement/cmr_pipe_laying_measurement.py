@@ -115,6 +115,7 @@ class CMRPipeLayingMeasurement(Document):
 		row.moc = details.moc
 		row.pressure_rating = details.pressure_rating
 		row.diameter = details.diameter
+		row.size = details.size
 		row.current_stock = details.current_stock
 
 	@staticmethod

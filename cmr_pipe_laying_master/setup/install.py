@@ -46,16 +46,24 @@ CUSTOM_FIELDS = {
 	],
 	"Purchase Receipt Item": [
 		{"fieldname": "custom_cmr_material_type", "label": "CMR Material Type", "fieldtype": "Select", "options": "Pipe\nFitting\nValve\nOther", "insert_after": "item_name", "in_list_view": 1},
-		{"fieldname": "custom_cmr_moc", "label": "MOC", "fieldtype": "Data", "insert_after": "custom_cmr_material_type"},
+		{"fieldname": "custom_cmr_sub_category", "label": "Sub Category", "fieldtype": "Data", "insert_after": "custom_cmr_material_type"},
+		{"fieldname": "custom_cmr_moc", "label": "MOC", "fieldtype": "Data", "insert_after": "custom_cmr_sub_category"},
 		{"fieldname": "custom_cmr_pressure_rating", "label": "Class / Pressure Rating", "fieldtype": "Data", "insert_after": "custom_cmr_moc"},
-		{"fieldname": "custom_cmr_diameter", "label": "Diameter / Size", "fieldtype": "Float", "insert_after": "custom_cmr_pressure_rating"},
+		{"fieldname": "custom_cmr_size", "label": "Size", "fieldtype": "Data", "insert_after": "custom_cmr_pressure_rating"},
+		{"fieldname": "custom_cmr_diameter", "label": "Diameter (auto)", "fieldtype": "Float", "read_only": 1, "insert_after": "custom_cmr_size"},
 		{"fieldname": "custom_cmr_consumable_type", "label": "Consumption Type", "fieldtype": "Select", "options": "Consumable\nNon-Consumable", "insert_after": "custom_cmr_diameter"},
 	],
 	"Item": [
 		{"fieldname": "custom_cmr_material_type", "label": "Material Type", "fieldtype": "Select", "options": "Pipe\nFitting\nValve\nOther", "insert_after": "item_name"},
-		{"fieldname": "custom_cmr_moc", "label": "MOC", "fieldtype": "Select", "options": "HDPE\nDI\nMS\nuPVC\nCI", "insert_after": "custom_cmr_material_type"},
+		{"fieldname": "custom_cmr_sub_category", "label": "Sub Category", "fieldtype": "Link", "options": "CMR Item Subcategory", "insert_after": "custom_cmr_material_type"},
+		{"fieldname": "custom_cmr_consumable_type", "label": "Classify", "fieldtype": "Select", "options": "Consumable\nNon-Consumable", "insert_after": "custom_cmr_sub_category"},
+		{"fieldname": "custom_cmr_moc", "label": "MOC", "fieldtype": "Select", "options": "HDPE\nDI\nMS\nuPVC\nCI", "insert_after": "custom_cmr_consumable_type"},
 		{"fieldname": "custom_cmr_pressure_rating", "label": "Class / Pressure Rating", "fieldtype": "Select", "options": "PN6\nPN10\nPN16\nK9", "insert_after": "custom_cmr_moc"},
-		{"fieldname": "custom_cmr_diameter", "label": "Diameter / Size", "fieldtype": "Float", "insert_after": "custom_cmr_pressure_rating"},
+		{"fieldname": "custom_cmr_size", "label": "Size", "fieldtype": "Data", "insert_after": "custom_cmr_pressure_rating"},
+		{"fieldname": "custom_cmr_diameter", "label": "Diameter (auto)", "fieldtype": "Float", "read_only": 1, "insert_after": "custom_cmr_size"},
+	],
+	"Supplier": [
+		{"fieldname": "custom_cmr_work_order_no", "label": "Work Order No", "fieldtype": "Data", "insert_after": "supplier_type"},
 	],
 	"Stock Entry": [
 		{"fieldname": "custom_cmr_section", "label": "CMR Transfer Context", "fieldtype": "Section Break", "insert_after": "source_reference"},
@@ -75,9 +83,21 @@ def after_migrate():
 	sync_power_app_foundation()
 
 
+CONTRACTOR_CATEGORIES = ("Pipeline", "Structure", "Electrical", "Painting", "Earthwork", "Plumbing & Sanitary", "Civil Work")
+
+
+def _sync_contractor_categories():
+	"""Contractor/Supplier Group choices asked for by the site team (Supplier Group records, created once)."""
+	root = frappe.db.get_value("Supplier Group", {"is_group": 1, "parent_supplier_group": ["is", "not set"]}, "name") or "All Supplier Groups"
+	for name in CONTRACTOR_CATEGORIES:
+		if not frappe.db.exists("Supplier Group", name):
+			frappe.get_doc({"doctype": "Supplier Group", "supplier_group_name": name, "parent_supplier_group": root, "is_group": 0}).insert(ignore_permissions=True)
+
+
 def sync_power_app_foundation():
 	create_custom_fields(CUSTOM_FIELDS, update=True)
 	_sync_stock_entry_types()
+	_sync_contractor_categories()
 	from cmr_pipe_laying_master.services.hierarchy import PARITY_SITES
 	from cmr_pipe_laying_master.setup.workflow import disable_workflow, sync_workflow
 	workflow = disable_workflow() if frappe.local.site in PARITY_SITES else sync_workflow()
