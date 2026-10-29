@@ -1,3 +1,5 @@
+import copy
+
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
@@ -43,6 +45,7 @@ CUSTOM_FIELDS = {
 		{"fieldname": "custom_cmr_dimensions_verified_by", "label": "Dimensions Verified By", "fieldtype": "Link", "options": "User", "insert_after": "custom_cmr_class_verified_by"},
 		{"fieldname": "custom_cmr_invoice_status", "label": "Invoice Status", "fieldtype": "Select", "options": "Pending\nReceived\nVerified\nPaid", "insert_after": "custom_cmr_dimensions_verified_by"},
 		{"fieldname": "custom_cmr_quantity_breakup", "label": "Pipe / Roll Quantity Breakup", "fieldtype": "Table", "options": "CMR Material Quantity Breakup", "insert_after": "custom_cmr_invoice_status"},
+		{"fieldname": "custom_cmr_material_request", "label": "Material Request", "fieldtype": "Link", "options": "CMR Material Request", "insert_after": "custom_cmr_site", "read_only": 1, "search_index": 1},
 	],
 	"Purchase Receipt Item": [
 		{"fieldname": "custom_cmr_material_type", "label": "CMR Material Type", "fieldtype": "Select", "options": "Pipe\nFitting\nValve\nOther", "insert_after": "item_name", "in_list_view": 1},
@@ -57,12 +60,13 @@ CUSTOM_FIELDS = {
 		{"fieldname": "custom_cmr_material_type", "label": "Material Type", "fieldtype": "Select", "options": "Pipe\nFitting\nValve\nOther", "insert_after": "item_name"},
 		{"fieldname": "custom_cmr_sub_category", "label": "Sub Category", "fieldtype": "Link", "options": "CMR Item Subcategory", "insert_after": "custom_cmr_material_type"},
 		{"fieldname": "custom_cmr_consumable_type", "label": "Classify", "fieldtype": "Select", "options": "Consumable\nNon-Consumable", "insert_after": "custom_cmr_sub_category"},
-		{"fieldname": "custom_cmr_moc", "label": "MOC", "fieldtype": "Select", "options": "HDPE\nDI\nMS\nuPVC\nCI", "insert_after": "custom_cmr_consumable_type"},
-		{"fieldname": "custom_cmr_pressure_rating", "label": "Class / Pressure Rating", "fieldtype": "Select", "options": "PN6\nPN10\nPN16\nK9", "insert_after": "custom_cmr_moc"},
+		{"fieldname": "custom_cmr_moc", "label": "MOC", "fieldtype": "Select", "options": "HDPE\nDI\nMS\nUPVC\nCI\nGI\nSS\nRUBBER\nOTHER\nBRASS / OTHER\nTEFLON\nMDPE", "insert_after": "custom_cmr_consumable_type"},
+		{"fieldname": "custom_cmr_pressure_rating", "label": "Class / Pressure Rating", "fieldtype": "Select", "options": "PN6\nPN8\nPN10\nPN16\nK9\nK12\nK7", "insert_after": "custom_cmr_moc"},
 		{"fieldname": "custom_cmr_size", "label": "Size", "fieldtype": "Data", "insert_after": "custom_cmr_pressure_rating"},
 		{"fieldname": "custom_cmr_diameter", "label": "Diameter (auto)", "fieldtype": "Float", "read_only": 1, "insert_after": "custom_cmr_size"},
 	],
 	"Supplier": [
+		{"fieldname": "custom_cmr_party_type", "label": "CMR Party Type", "fieldtype": "Select", "options": "Supplier\nContractor", "default": "Supplier", "insert_after": "supplier_type", "in_standard_filter": 1, "search_index": 1},
 		{"fieldname": "custom_cmr_work_order_no", "label": "Work Order No", "fieldtype": "Data", "insert_after": "supplier_type"},
 	],
 	"Stock Entry": [
@@ -71,6 +75,7 @@ CUSTOM_FIELDS = {
 		{"fieldname": "custom_cmr_contractor_assignment", "label": "Contractor Assignment", "fieldtype": "Link", "options": "CMR Contractor Assignment", "insert_after": "custom_cmr_site"},
 		{"fieldname": "custom_cmr_transfer_context", "label": "Transfer Context", "fieldtype": "Select", "options": "Store to Store\nStore to Contractor\nContractor Return\nPipe Consumption\nValve Consumption", "insert_after": "custom_cmr_contractor_assignment"},
 		{"fieldname": "custom_cmr_receiver", "label": "Receiver", "fieldtype": "Link", "options": "User", "insert_after": "custom_cmr_transfer_context"},
+		{"fieldname": "custom_cmr_material_request", "label": "Material Request", "fieldtype": "Link", "options": "CMR Material Request", "insert_after": "custom_cmr_receiver", "read_only": 1, "search_index": 1},
 	],
 }
 
@@ -94,8 +99,23 @@ def _sync_contractor_categories():
 			frappe.get_doc({"doctype": "Supplier Group", "supplier_group_name": name, "parent_supplier_group": root, "is_group": 0}).insert(ignore_permissions=True)
 
 
+# Lists the site team edits in Material Attributes: a migrate must not shorten them (items that use a removed value could not be saved)
+EDITED_LISTS = {("Item", "custom_cmr_material_type"), ("Item", "custom_cmr_moc"), ("Item", "custom_cmr_pressure_rating")}
+
+
+def _fields_keeping_edited_lists():
+	fields = copy.deepcopy(CUSTOM_FIELDS)
+	for doctype, rows in fields.items():
+		for row in rows:
+			if (doctype, row["fieldname"]) in EDITED_LISTS:
+				live = frappe.db.get_value("Custom Field", f"{doctype}-{row['fieldname']}", "options")
+				if live:
+					row["options"] = live
+	return fields
+
+
 def sync_power_app_foundation():
-	create_custom_fields(CUSTOM_FIELDS, update=True)
+	create_custom_fields(_fields_keeping_edited_lists(), update=True)
 	_sync_stock_entry_types()
 	_sync_contractor_categories()
 	from cmr_pipe_laying_master.services.hierarchy import PARITY_SITES

@@ -4,6 +4,7 @@
  "autoname": "format:{zone_name}-{site}",
  "doctype": "DocType",
  "engine": "InnoDB",
+ "track_changes": 1,
  "field_order": ["zone_name", "project", "site", "enabled"],
  "fields": [
   {"fieldname": "zone_name", "fieldtype": "Data", "in_list_view": 1, "label": "Zone Name", "reqd": 1},

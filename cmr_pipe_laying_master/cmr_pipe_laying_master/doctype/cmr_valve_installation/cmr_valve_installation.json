@@ -1,5 +1,6 @@
 {
  "actions": [], "autoname": "format:CMR-VAL-{YYYY}-{#####}", "doctype": "DocType", "engine": "InnoDB",
+ "track_changes": 1,
  "field_order": ["installation_date", "company", "project", "site", "zone", "village", "pipe_measurement", "pipe_no", "contractor_assignment", "contractor_warehouse", "valve_section", "valve_item", "sub_category", "quantity", "uom", "moc", "pressure_rating", "size", "diameter", "current_stock", "chamber_size", "specific_location", "gps_latitude", "gps_longitude", "gps_accuracy", "fittings_section", "fittings", "total_fitting_qty", "status", "remarks", "stock_entry"],
  "fields": [
   {"default": "Today", "fieldname": "installation_date", "fieldtype": "Date", "in_list_view": 1, "label": "Installation Date", "reqd": 1},

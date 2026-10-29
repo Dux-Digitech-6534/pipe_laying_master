@@ -20,7 +20,7 @@ const columns = computed(() => ({
     { key: "site", label: "Site" },
     { key: "laying_date", label: "Date" },
     { key: "type_of_work", label: "Type of Work" },
-    { key: "contractor_assignment", label: "Contractor/Supplier" },
+    { key: "contractor_assignment", label: "Contractor" },
     { key: "status", label: "Status", status: true },
   ],
   "material-movement": [

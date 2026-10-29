@@ -4,6 +4,7 @@
  "autoname": "field:contractor",
  "doctype": "DocType",
  "engine": "InnoDB",
+ "track_changes": 1,
  "field_order": ["contractor", "company", "warehouse"],
  "fields": [
   {"fieldname": "contractor", "fieldtype": "Link", "in_list_view": 1, "label": "Contractor", "options": "Supplier", "reqd": 1, "unique": 1},

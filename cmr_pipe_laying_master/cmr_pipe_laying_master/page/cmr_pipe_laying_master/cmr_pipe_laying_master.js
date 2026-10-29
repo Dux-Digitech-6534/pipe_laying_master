@@ -2,7 +2,7 @@ frappe.pages["cmr-pipe-laying-master"].on_page_load = function (wrapper) {
 	// The frontend bundle is versioned independently from the Frappe Page record.
 	// Do not let Desk keep an old loader in localStorage across deployments.
 	localStorage.removeItem("_page:cmr-pipe-laying-master");
-	const UI_VERSION = "88";
+	const UI_VERSION = "103";
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("CMR Pipe Laying Master"), single_column: true });
 	$(wrapper).find(".page-head").hide();
 	document.body.classList.add("cmr-hide-native-sidebar");
@@ -97,8 +97,8 @@ frappe.pages["cmr-pipe-laying-master"].on_page_load = function (wrapper) {
 		method: "cmr_pipe_laying_master.api.bootstrap.get_bootstrap",
 		callback: async function (response) {
 			try {
-				load_css("/assets/cmr_pipe_laying_master/dist/cmr-pipe-laying-master-v88.css");
-				await load_script("/assets/cmr_pipe_laying_master/dist/cmr-pipe-laying-master-v88.js");
+				load_css("/assets/cmr_pipe_laying_master/dist/cmr-pipe-laying-master-v103.css");
+				await load_script("/assets/cmr_pipe_laying_master/dist/cmr-pipe-laying-master-v103.js");
 				if (!window.CMRPipeLayingMaster?.mount || window.CMRPipeLayingMaster.version !== UI_VERSION) throw new Error("Latest frontend bundle could not be activated.");
 				window.CMRPipeLayingMaster.mount(host, { bootstrap: response.message || {} });
 			} catch (error) {

@@ -7,13 +7,18 @@ import PurchaseReturnForm from "./PurchaseReturnForm.vue";
 import MasterList from "./MasterList.vue";
 import ReportList from "./ReportList.vue";
 import TransactionList from "./TransactionList.vue";
+import MaterialRequestForm from "./MaterialRequestForm.vue";
+import ProjectUsers from "./ProjectUsers.vue";
+import ItemLibrary from "./ItemLibrary.vue";
+import { hasPrefill } from "../prefillContext.js";
 import "../entry.css";
 
 const props = defineProps({ title: String, description: String, pageKey: String, simpleMasters: Boolean, enableMasterEdit: Boolean, hierarchyEnabled: Boolean, openRecordName: { type: String, default: "" } });
 const emit = defineEmits(["navigate"]);
 const configs = {
+  "material-request": { doctype: "CMR Material Request", label: "Material Request" },
   "material-inward": { doctype: "Purchase Receipt", label: "Material Inward", defaults: { source_app: "CMR Pipe Laying Master" } },
-  "material-issue": { doctype: "Stock Entry", label: "Material Transfer" },
+  "material-issue": { doctype: "Stock Entry", label: "Material Issue" },
   "material-return": { doctype: "Stock Entry", label: "Material Return" },
   "pipe-laying": { doctype: "CMR Pipe Laying Measurement", label: "Pipe Laying Measurement" },
   valves: { doctype: "CMR Valve Installation", label: "Valve Installation" },
@@ -24,7 +29,8 @@ const configs = {
   "master-village": { doctype: "CMR Village", label: "Village" },
   "master-material": { doctype: "Item", label: "Item", defaults: { is_stock_item: 1 } },
   "master-contractor": { doctype: "CMR Contractor Assignment", label: "Contractor Assignment" },
-  "master-supplier": { doctype: "Supplier", label: "Contractor/Supplier" },
+  "master-supplier": { doctype: "Supplier", label: "Supplier" },
+  "master-contractor-party": { doctype: "Supplier", label: "Contractor" },
   "master-store": { doctype: "Warehouse", label: "Store" },
   "master-attributes": { doctype: "Item Attribute", label: "Material Attribute" },
   "master-item-subcategory": { doctype: "CMR Item Subcategory", label: "Sub Category" },
@@ -36,9 +42,9 @@ const configs = {
   "valve-register": { doctype: "CMR Valve Installation", label: "Valve Register", report: true },
   "restoration-register": { doctype: "CMR Road Restoration", label: "Restoration Register", report: true },
 };
-const transactionKeys = ["material-inward", "material-issue", "material-return", "pipe-laying", "valves", "restoration"];
-const masterKeys = ["master-project", "master-site", "master-zone", "master-village", "master-material", "master-contractor", "master-supplier", "master-store", "master-attributes", "master-item-subcategory", "master-contractor-warehouse"];
-const customListKeys = ["master-project", "master-site", "master-zone", "master-village", "master-material", "master-contractor", "master-supplier", "master-store", "master-attributes", "master-item-subcategory", "master-contractor-warehouse"];
+const transactionKeys = ["material-request", "material-inward", "material-issue", "material-return", "pipe-laying", "valves", "restoration"];
+const masterKeys = ["master-project", "master-site", "master-zone", "master-village", "master-material", "master-contractor", "master-supplier", "master-contractor-party", "master-store", "master-attributes", "master-item-subcategory", "master-contractor-warehouse"];
+const customListKeys = ["master-project", "master-site", "master-zone", "master-village", "master-material", "master-contractor", "master-supplier", "master-contractor-party", "master-store", "master-attributes", "master-item-subcategory", "master-contractor-warehouse"];
 const config = computed(() => configs[props.pageKey]);
 const canCreate = computed(() => config.value && !config.value.report);
 const isTransaction = computed(() => transactionKeys.includes(props.pageKey));
@@ -54,6 +60,8 @@ watch(() => props.pageKey, () => {
   creating.value = false; editingRecord.value = ""; returnAgainst.value = ""; returnRecord.value = "";
   if (props.openRecordName && props.enableMasterEdit && isTransaction.value) {
     editingRecord.value = props.openRecordName;
+    creating.value = true;
+  } else if (hasPrefill(props.pageKey) && isTransaction.value) {
     creating.value = true;
   }
 }, { immediate: true });
@@ -84,9 +92,12 @@ function handleMasterSaved() {
 
 <template>
   <PurchaseReturnForm v-if="returnAgainst || returnRecord" :source-name="returnAgainst" :record-name="returnRecord" @close="closePurchaseReturn" />
+  <ProjectUsers v-else-if="pageKey === 'project-users'" />
+  <MaterialRequestForm v-else-if="creating && pageKey === 'material-request'" :record-name="editingRecord" @close="creating = false" @saved="showBackendList" @navigate="(page, record) => emit('navigate', page, record)" />
   <CustomEntryForm v-else-if="creating && isTransaction" :page-key="pageKey" :title="config.label" :record-name="editingRecord" :hierarchy-enabled="hierarchyEnabled" @close="creating = false" @saved="showBackendList" @return-material="startPurchaseReturn" @edit-return="editPurchaseReturn" @create-master="emit('navigate', $event)" />
   <CustomMasterForm v-else-if="creating && isMaster" :page-key="pageKey" :title="config.label" :simple-masters="simpleMasters" :record-name="editingRecord" :hierarchy-enabled="hierarchyEnabled" @close="creating = false" @saved="handleMasterSaved" @create-master="emit('navigate', $event)" />
   <TransactionList v-else-if="simpleMasters && isTransaction" :key="`${pageKey}-${listRefresh}`" :page-key="pageKey" :title="title" :description="description" :editable="enableMasterEdit" @create="newEntry" @edit="editEntry" />
+  <ItemLibrary v-else-if="pageKey === 'master-material' && simpleMasters" :editable="enableMasterEdit" @create="newEntry" @edit="editEntry" />
   <MasterList v-else-if="hasCustomList" :page-key="pageKey" :title="title" :description="description" :editable="enableMasterEdit" @create="newEntry" @edit="editEntry" />
   <ReportList v-else-if="isReport" :page-key="pageKey" :title="title" :description="description" />
   <template v-else>

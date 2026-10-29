@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from "vue";
 import "../modern-form.css";
+import ActivityPanel from "../components/common/ActivityPanel.vue";
 
 const props = defineProps({ sourceName: { type: String, default: "" }, recordName: { type: String, default: "" } });
 const emit = defineEmits(["close"]);
@@ -61,8 +62,14 @@ async function save(action) {
 function confirmAction(message) {
   return new Promise(resolve => window.frappe?.confirm ? window.frappe.confirm(message, () => resolve(true), () => resolve(false)) : resolve(window.confirm(message)));
 }
+function deleteMessage() {
+  const info = documentInfo.value;
+  if (info?.docstatus !== 2) return "Delete this Draft Purchase Return?";
+  const copies = info.amended_copies || [];
+  return "Delete this Cancelled Purchase Return permanently?" + (copies.length ? ` Its amended copy ${copies.join(", ")} stays; only the link to this document is removed.` : "");
+}
 async function runAction(action) {
-  const messages = { delete: "Delete this Draft Purchase Return?", cancel: "Cancel this Purchase Return? ERPNext will reverse its stock effect." };
+  const messages = { delete: deleteMessage(), cancel: "Cancel this Purchase Return? ERPNext will reverse its stock effect." };
   if (messages[action] && !await confirmAction(messages[action])) return;
   saving.value = true; error.value = "";
   try {
@@ -82,7 +89,7 @@ onMounted(load);
 </script>
 
 <template>
-  <section class="cmr-modern-form cmr-purchase-return-form">
+  <section class="cmr-modern-form cmr-purchase-return-form" :class="{ 'cmr-with-side': activeRecordName }">
     <div class="cmr-form-toolbar">
       <div><button class="cmr-back-link" type="button" @click="emit('close')">← Back to Material Inward</button><h2>{{ heading }}</h2><p>Native ERPNext Purchase Receipt Return against <b>{{ sourceName }}</b></p></div>
       <div class="cmr-form-actions">
@@ -95,10 +102,12 @@ onMounted(load);
           <button class="cmr-button" type="button" @click="printDocument">Print</button>
           <button v-if="documentInfo.can_create" class="cmr-button" type="button" :disabled="saving" @click="runAction('duplicate')">Duplicate</button>
           <button v-if="documentInfo.docstatus === 1 && documentInfo.can_cancel" class="cmr-button danger" type="button" :disabled="saving" @click="runAction('cancel')">Cancel</button>
+          <button v-if="documentInfo.docstatus === 2 && documentInfo.can_delete" class="cmr-button danger" type="button" :disabled="saving" @click="runAction('delete')">Delete</button>
           <button v-if="documentInfo.docstatus === 2 && documentInfo.can_create" class="cmr-button primary" type="button" :disabled="saving" @click="runAction('amend')">Amend</button>
         </template>
       </div>
     </div>
+    <div class="cmr-form-layout"><div class="cmr-form-main">
     <div class="cmr-native-note"><span>♦</span>This uses ERPNext's native Purchase Receipt Return mapper, stock ledger, taxes and submit/cancel lifecycle.</div>
     <div v-if="documentInfo" class="cmr-document-state"><div><b>{{ documentInfo.name }}</b><small>Purchase Receipt Return • {{ documentInfo.return_against }}</small></div><span class="cmr-status-pill" :class="`status-${documentInfo.docstatus}`">{{ statusLabel }}</span></div>
     <div v-if="loading" class="cmr-form-message">Loading native return details…</div>
@@ -130,5 +139,9 @@ onMounted(load);
 
       <div class="cmr-form-section"><div class="cmr-section-title"><span>✓</span><div><b>Remarks</b><small>Optional return note</small></div></div><label class="cmr-return-remarks"><span>Remarks</span><textarea v-model="model.remarks" rows="3" /></label></div>
     </fieldset>
+
+    </div>
+    <aside v-if="documentInfo && activeRecordName" class="cmr-form-side"><ActivityPanel :key="documentInfo.modified" doctype="Purchase Receipt" :name="activeRecordName" /></aside>
+    </div>
   </section>
 </template>

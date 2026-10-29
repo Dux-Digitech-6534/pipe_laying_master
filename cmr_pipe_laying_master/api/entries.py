@@ -5,6 +5,7 @@ import frappe
 from frappe.model.workflow import apply_workflow
 from frappe.utils import cint, flt, getdate
 from erpnext.stock.utils import get_stock_balance
+from cmr_pipe_laying_master.api import access
 from cmr_pipe_laying_master.services.sizes import first_number, item_size_text
 
 
@@ -26,17 +27,17 @@ def get_entry_options():
 		frappe.throw("Please sign in to use CMR entry forms", frappe.PermissionError)
 	return {
 		"companies": _list("Company", ["name"]),
-		"projects": _list("Project", ["name", "project_name"], {"status": "Open"}),
-		"sites": _all("CMR Site", ["name", "site_name", "company", "project", "zone", "village", "default_warehouse"], {"status": "Active"}),
+		"projects": _list("Project", ["name", "project_name"], access.project_scope({"status": "Open"}, field="name")),
+		"sites": _all("CMR Site", ["name", "site_name", "company", "project", "zone", "village", "default_warehouse"], access.project_scope({"status": "Active"})),
 		"zones": _hierarchy_options("CMR Zone", ["name", "zone_name", "project", "site", "enabled"]),
 		"villages": _hierarchy_options("CMR Village", ["name", "village_name", "project", "site", "zone", "enabled"]),
-		"suppliers": _list("Supplier", ["name", "supplier_name"]),
+		"suppliers": _list("Supplier", ["name", "supplier_name"], _supplier_filter()),
 		"warehouses": _list("Warehouse", ["name", "warehouse_name", "company", "parent_warehouse"], {"is_group": 0}),
 		"items": _item_catalog(),
 		"item_attributes": _item_attribute_options(),
 		"select_options": _select_field_options(),
-		"contractors": _list("CMR Contractor Assignment", ["name", "contractor", "company", "project", "site", "contractor_warehouse"], {"active": 1}),
-		"measurements": _list("CMR Pipe Laying Measurement", ["name", "company", "project", "site", "zone", "village", "contractor_assignment"], {"docstatus": 1}),
+		"contractors": _list("CMR Contractor Assignment", ["name", "contractor", "company", "project", "site", "contractor_warehouse"], access.project_scope({"active": 1})),
+		"measurements": _list("CMR Pipe Laying Measurement", ["name", "company", "project", "site", "zone", "village", "contractor_assignment"], access.project_scope({"docstatus": 1})),
 		"users": _list("User", ["name", "full_name"], {"enabled": 1}),
 		"purchase_orders": _list(
 			"Purchase Order", ["name", "supplier", "company", "transaction_date", "status"],
@@ -48,7 +49,7 @@ def get_entry_options():
 		),
 		"purchase_receipts": _list(
 			"Purchase Receipt", ["name", "supplier", "posting_date", "company", "project", "custom_cmr_site", "set_warehouse"],
-			{"docstatus": 1, "is_return": 0, "custom_cmr_site": ["is", "set"]},
+			access.project_scope({"docstatus": 1, "is_return": 0, "custom_cmr_site": ["is", "set"]}),
 		),
 	}
 
@@ -57,6 +58,7 @@ def _submitted_material_inward(purchase_receipt):
 	if not purchase_receipt:
 		frappe.throw("Select a Material Inward / Purchase Receipt")
 	doc = frappe.get_doc("Purchase Receipt", purchase_receipt)
+	access.check_document(doc)
 	doc.check_permission("read")
 	if doc.docstatus != 1 or cint(doc.is_return) or not doc.get("custom_cmr_site"):
 		frappe.throw("Select a submitted CMR Material Inward / Purchase Receipt")
@@ -146,6 +148,7 @@ def get_measurement_segments(pipe_measurement, purpose=""):
 		frappe.throw("Unsupported measurement segment purpose")
 
 	measurement = frappe.get_doc("CMR Pipe Laying Measurement", pipe_measurement)
+	access.check_document(measurement)
 	measurement.check_permission("read")
 	if measurement.docstatus != 1:
 		frappe.throw("Only Submitted Pipe Laying Measurements can be selected")
@@ -199,8 +202,7 @@ def get_entry_records(entry_type, search="", status="", start=0, page_length=50,
 	config = configs[entry_type]
 	doctype = config["doctype"]
 	filters = dict(config["filters"])
-	if project:
-		filters["project"] = project
+	filters = access.project_scope(filters, project)
 	if str(status) in ("0", "1", "2"):
 		filters["docstatus"] = int(status)
 	if entry_type == "material-inward":
@@ -249,9 +251,7 @@ def get_report_records(report_type, search="", start=0, page_length=50, project=
 		frappe.throw("Unsupported CMR report")
 	config = REPORT_CONFIGS[report_type]
 	doctype = config["doctype"]
-	report_filters = dict(config["filters"])
-	if project:
-		report_filters["project"] = project
+	report_filters = access.project_scope(config["filters"], project)
 	search = (search or "").strip()
 	or_filters = [[doctype, field, "like", f"%{search}%"] for field in config["search_fields"]] if search else []
 	rows = frappe.get_list(
@@ -275,7 +275,7 @@ def _material_movement_report(search, start, page_length, project=""):
 	(a single Stock Entry can carry several items, which a header-only list would hide)."""
 	entries = frappe.get_all(
 		"Stock Entry", fields=["name", "stock_entry_type", "posting_date", "custom_cmr_site", "from_warehouse", "to_warehouse"],
-		filters={"stock_entry_type": ["in", ["CMR Contractor Issue", "CMR Contractor Return"]], **({"project": project} if project else {})},
+		filters=access.project_scope({"stock_entry_type": ["in", ["CMR Contractor Issue", "CMR Contractor Return"]]}, project),
 		order_by="modified desc", limit_page_length=0,
 	)
 	if not entries:
@@ -329,6 +329,9 @@ def _stock_report(report_type, search, start, page_length):
 		filters={"actual_qty": [">", 0]}, order_by="actual_qty desc", limit_page_length=100000,
 	)
 	rows = [row for row in rows if (row.warehouse in contractor_warehouses) == (report_type == "contractor-stock")]
+	visible = access.project_warehouses()
+	if visible is not None:
+		rows = [row for row in rows if row.warehouse in visible]
 	labels = _warehouse_labels([row.warehouse for row in rows])
 	search = (search or "").strip().lower()
 	if search:
@@ -359,6 +362,7 @@ def get_entry_document(entry_type, record_name):
 	if entry_type not in ENTRY_DOCTYPES:
 		frappe.throw("Unsupported CMR entry type")
 	doc = frappe.get_doc(ENTRY_DOCTYPES[entry_type], record_name)
+	access.check_document(doc)
 	doc.check_permission("read")
 	_validate_entry_document(entry_type, doc)
 	payload = _entry_payload(entry_type, doc)
@@ -372,6 +376,7 @@ def get_entry_document(entry_type, record_name):
 
 def _purchase_return_source(purchase_receipt):
 	doc = frappe.get_doc("Purchase Receipt", purchase_receipt)
+	access.check_document(doc)
 	doc.check_permission("read")
 	if doc.docstatus != 1 or cint(doc.is_return):
 		frappe.throw("Return Material is available only for a Submitted Material Inward / Purchase Receipt")
@@ -475,6 +480,7 @@ def get_purchase_return_document(record_name):
 	_check_entry_user()
 	_check_entry_edit_site()
 	doc = frappe.get_doc("Purchase Receipt", record_name)
+	access.check_document(doc)
 	doc.check_permission("read")
 	if not cint(doc.is_return) or not doc.return_against:
 		frappe.throw("Selected document is not a Purchase Receipt Return")
@@ -561,15 +567,16 @@ def run_entry_action(entry_type, record_name, action):
 		frappe.throw("Unsupported CMR entry type")
 
 	doc = frappe.get_doc(ENTRY_DOCTYPES[entry_type], record_name)
+	access.check_document(doc)
 	doc.check_permission("read")
 	_validate_entry_document(entry_type, doc)
 	action = (action or "").strip().lower()
 
 	if action == "delete":
-		if doc.docstatus != 0:
-			frappe.throw("Only Draft documents can be deleted")
+		if doc.docstatus not in (0, 2):
+			frappe.throw("Only Draft or Cancelled documents can be deleted. Cancel a Submitted document first.")
 		_require_permission(doc, "delete")
-		frappe.delete_doc(doc.doctype, doc.name)
+		_delete_document(doc)
 		return {"name": record_name, "doctype": doc.doctype, "deleted": True}
 
 	if action == "cancel":
@@ -614,6 +621,7 @@ def save_entry(entry_type, payload, action="draft", record_name=""):
 	if frappe.session.user == "Guest":
 		frappe.throw("Please sign in to create an entry", frappe.PermissionError)
 	data = json.loads(payload) if isinstance(payload, str) else payload
+	access.prepare_project(data)
 	builders = {
 		"material-inward": _build_purchase_receipt,
 		"material-issue": lambda values: _build_stock_entry(values, False),
@@ -678,6 +686,46 @@ def _validate_entry_document(entry_type, doc):
 		frappe.throw("Stock Entry does not belong to this CMR transaction type")
 
 
+LEDGER_VOUCHERS = ("Purchase Receipt", "Stock Entry")
+LEDGERS = ("Stock Ledger Entry", "GL Entry")
+
+
+def _delete_document(doc):
+	"""Delete a Draft, or a Cancelled document together with what its cancellation left behind.
+
+	A cancelled stock voucher keeps its ledger rows, all marked cancelled and cancelling each other out, so they go with
+	it. Copies made by Amend lose their 'amended from' link to it, and cancelled issues / inwards lose their link to a
+	cancelled Material Request. Any other link (a live return, an invoice...) still blocks the delete, in plain words.
+	"""
+	if doc.docstatus == 0:
+		frappe.delete_doc(doc.doctype, doc.name)
+		return
+	frappe.db.savepoint("delete_cancelled")
+	try:
+		if doc.doctype in LEDGER_VOUCHERS:
+			for ledger in LEDGERS:
+				voucher = {"voucher_type": doc.doctype, "voucher_no": doc.name}
+				if frappe.db.count(ledger, {**voucher, "is_cancelled": 0}):
+					frappe.throw(f"{doc.name} still has live {ledger} rows, so it cannot be deleted")
+				frappe.db.delete(ledger, voucher)
+		if doc.meta.has_field("amended_from"):
+			for copy in frappe.get_all(doc.doctype, filters={"amended_from": doc.name}, pluck="name"):
+				frappe.db.set_value(doc.doctype, copy, "amended_from", None, update_modified=False)
+				frappe.get_doc(doc.doctype, copy).add_comment("Info", f"{doc.name}, the cancelled document this was amended from, was deleted by {frappe.utils.get_fullname()}")
+		if doc.doctype == "CMR Material Request":
+			for doctype in ("Stock Entry", "Purchase Receipt"):
+				for name in frappe.get_all(doctype, filters={"custom_cmr_material_request": doc.name, "docstatus": 2}, pluck="name"):
+					frappe.db.set_value(doctype, name, "custom_cmr_material_request", None, update_modified=False)
+		frappe.delete_doc(doc.doctype, doc.name)
+	except frappe.LinkExistsError as error:
+		frappe.db.rollback(save_point="delete_cancelled")
+		frappe.clear_messages()
+		frappe.throw(f"{frappe.utils.strip_html_tags(str(error)).strip()}. Delete or cancel that document first.")
+	except Exception:
+		frappe.db.rollback(save_point="delete_cancelled")
+		raise
+
+
 def _require_permission(doc, permission_type, check_document=True):
 	allowed = frappe.has_permission(
 		doc.doctype,
@@ -707,6 +755,7 @@ def _document_info(doc):
 		"amended_from": doc.get("amended_from"),
 		"is_return": doc.get("is_return") or 0,
 		"return_against": doc.get("return_against"),
+		"amended_copies": frappe.get_all(doc.doctype, filters={"amended_from": doc.name}, pluck="name") if doc.docstatus == 2 and doc.meta.has_field("amended_from") else [],
 		"per_billed": flt(doc.get("per_billed")),
 	}
 
@@ -715,6 +764,7 @@ def _update_entry(entry_type, record_name, data, builder):
 	_check_entry_edit_site()
 	source = builder(data)
 	doc = frappe.get_doc(source.doctype, record_name)
+	access.check_document(doc)
 	doc.check_permission("write")
 	_validate_entry_document(entry_type, doc)
 	if doc.docstatus != 0:
@@ -727,11 +777,12 @@ def _update_entry(entry_type, record_name, data, builder):
 			"custom_cmr_transporter_name", "custom_cmr_transport_cost", "custom_cmr_driver_name", "custom_cmr_driver_mobile",
 			"custom_cmr_lr_no", "custom_cmr_invoice_no", "custom_cmr_invoice_date", "custom_cmr_invoice_status",
 			"custom_cmr_invoice_attachment", "custom_cmr_test_report_attachment", "custom_cmr_bilty_attachment", "taxes_and_charges",
+			"custom_cmr_material_request",
 		),
 		"material-issue": (
 			"stock_entry_type", "purpose", "company", "posting_date", "project", "from_warehouse", "to_warehouse",
 			"source_type", "source_reference", "remarks", "custom_cmr_site", "custom_cmr_contractor_assignment", "custom_cmr_transfer_context",
-			"custom_cmr_receiver",
+			"custom_cmr_receiver", "custom_cmr_material_request",
 		),
 		"material-return": (
 			"stock_entry_type", "purpose", "company", "posting_date", "project", "from_warehouse", "to_warehouse",
@@ -790,6 +841,7 @@ def _entry_payload(entry_type, doc):
 			"posting_date": doc.posting_date,
 			"company": doc.company,
 			"project": doc.get("project"),
+			"material_request": doc.get("custom_cmr_material_request") or "",
 			"supplier": doc.supplier,
 			"site": doc.custom_cmr_site,
 			"warehouse": warehouse,
@@ -835,6 +887,7 @@ def _entry_payload(entry_type, doc):
 			"material_inward": doc.get("source_reference") if entry_type == "material-issue" else "",
 			"company": doc.company,
 			"project": doc.project,
+			"material_request": doc.get("custom_cmr_material_request") or "",
 			"site": doc.custom_cmr_site,
 			"contractor_assignment": doc.custom_cmr_contractor_assignment,
 			"source_warehouse": source_warehouse,
@@ -991,6 +1044,11 @@ def _list(doctype, fields, filters=None, limit=10000):
 		return []
 
 
+def _supplier_filter():
+	"""Material Inward is received from Suppliers; Contractors have their own master."""
+	return {"custom_cmr_party_type": ["!=", "Contractor"]} if frappe.get_meta("Supplier").has_field("custom_cmr_party_type") else {}
+
+
 def _all(doctype, fields, filters=None, limit=10000):
 	return frappe.get_all(doctype, fields=fields, filters=filters or {}, order_by="modified desc", limit_page_length=limit)
 
@@ -1029,7 +1087,7 @@ def _with_sizes(rows, item_key):
 def _hierarchy_options(doctype, fields):
 	if frappe.local.site not in HIERARCHY_SITES or not frappe.db.exists("DocType", doctype):
 		return []
-	return _all(doctype, fields, {"enabled": 1})
+	return _all(doctype, fields, access.project_scope({"enabled": 1}))
 
 
 def _required(data, *fields):
@@ -1093,6 +1151,8 @@ def _item_values(item_code, qty, warehouse, rate=0):
 
 def _build_purchase_receipt(data):
 	_required(data, "company", "project", "supplier", "posting_date", "warehouse")
+	if frappe.get_meta("Supplier").has_field("custom_cmr_party_type") and frappe.db.get_value("Supplier", data["supplier"], "custom_cmr_party_type") == "Contractor":
+		frappe.throw("The selected party is a Contractor. Select a Supplier for Material Inward.")
 	transport_cost = flt(data.get("transport_cost"))
 	if transport_cost < 0:
 		frappe.throw("Transport Cost cannot be negative")
@@ -1105,6 +1165,13 @@ def _build_purchase_receipt(data):
 	doc.supplier_delivery_note = data.get("supplier_delivery_note")
 	doc.remarks = data.get("remarks")
 	doc.custom_cmr_site = data.get("site")
+	if doc.meta.has_field("custom_cmr_material_request"):
+		request_name = data.get("material_request") or None
+		if request_name:
+			from cmr_pipe_laying_master.api.material_requests import check_inward_against_request
+
+			check_inward_against_request(data, request_name)
+		doc.custom_cmr_material_request = request_name
 	if data.get("site") and frappe.local.site in HIERARCHY_SITES:
 		site_project = frappe.db.get_value("CMR Site", data["site"], "project")
 		if not site_project or site_project != data["project"]:
@@ -1226,9 +1293,17 @@ def _build_stock_entry(data, is_return):
 	doc.to_warehouse = data["target_warehouse"]
 	doc.remarks = data.get("remarks")
 	doc.custom_cmr_site = data.get("site")
+	access.check_linked_project("CMR Contractor Assignment", data.get("contractor_assignment"))
 	doc.custom_cmr_contractor_assignment = data.get("contractor_assignment")
 	doc.custom_cmr_transfer_context = "Contractor Return" if is_return else "Store to Contractor"
 	doc.custom_cmr_receiver = data.get("receiver")
+	if doc.meta.has_field("custom_cmr_material_request"):
+		request_name = None if is_return else (data.get("material_request") or None)
+		if request_name:
+			from cmr_pipe_laying_master.api.material_requests import check_issue_against_request
+
+			check_issue_against_request(data, request_name)
+		doc.custom_cmr_material_request = request_name
 	if source_receipt:
 		if doc.meta.has_field("source_type"):
 			doc.source_type = source_receipt.doctype
@@ -1254,6 +1329,7 @@ def _build_stock_entry(data, is_return):
 def _assignment(data):
 	_required(data, "contractor_assignment")
 	assignment = frappe.get_doc("CMR Contractor Assignment", data["contractor_assignment"])
+	access.check_document(assignment)
 	if not assignment.contractor_warehouse:
 		frappe.throw("Selected contractor assignment has no contractor warehouse")
 	return assignment

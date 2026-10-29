@@ -3,6 +3,7 @@
  "autoname": "format:CMR-PLM-{YYYY}-{#####}",
  "doctype": "DocType",
  "engine": "InnoDB",
+ "track_changes": 1,
  "field_order": ["header_tab", "laying_date", "company", "project", "site", "zone", "village", "type_of_work", "laying_mode", "trench_method", "section_incharge", "contractor_assignment", "contractor_warehouse", "status", "measurement_tab", "segments", "pipe_width", "total_actual_length", "earthwork_tab", "excavation_details", "total_excavation_qty", "refill_details", "total_refill_qty", "fittings_tab", "fittings", "total_fitting_qty", "completion_tab", "restoration_required", "end_cap", "remarks", "stock_entry"],
  "fields": [
   {"fieldname": "header_tab", "fieldtype": "Tab Break", "label": "Work Information"},
