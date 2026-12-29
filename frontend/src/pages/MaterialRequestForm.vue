@@ -5,6 +5,7 @@ import SearchSelect from "../components/forms/SearchSelect.vue";
 import ActivityPanel from "../components/common/ActivityPanel.vue";
 import { activeProject } from "../projectContext.js";
 import { setPrefill } from "../prefillContext.js";
+import { quantityByUnit } from "../quantityTotals.js";
 
 const props = defineProps({ recordName: { type: String, default: "" } });
 const emit = defineEmits(["close", "saved", "navigate"]);
@@ -22,7 +23,7 @@ const storeId = ref("");
 const check = ref(null);
 const form = ref(blankForm());
 
-function blankItem() { return { item_code: "", qty: 1, uom: "", material_type: "", sub_category: "", moc: "", pressure_rating: "", size: "" }; }
+function blankItem() { return { item_code: "", qty: 1, uom: "", material_type: "", category: "", sub_category: "", moc: "", pressure_rating: "", size: "" }; }
 function blankForm() { return { request_date: today, required_by: "", company: "", project: activeProject.value || "", site: "", contractor_assignment: "", remarks: "", items: [blankItem()] }; }
 
 const documentInfo = computed(() => record.value?._document || null);
@@ -37,7 +38,7 @@ const heading = computed(() => !activeRecordName.value ? "New Material Request" 
 const stores = computed(() => record.value?.stores || []);
 const filteredSites = computed(() => (options.value.sites || []).filter(row => form.value.project && row.project === form.value.project));
 const filteredContractors = computed(() => (options.value.contractors || []).filter(row => form.value.project && row.project === form.value.project && (!form.value.site || row.site === form.value.site)));
-const totalQty = computed(() => (form.value.items || []).reduce((sum, row) => sum + (Number(row.qty) || 0), 0));
+const totalQty = computed(() => quantityByUnit(form.value.items));
 const stockRows = computed(() => check.value?.rows || (record.value?.items || []).map(row => ({ item_code: row.item_code, item_name: row.item_name, size: row.size, uom: row.uom, requested: row.qty, issued: row.issued_qty, pending: row.pending_qty, available: null, issuable: 0, short: row.pending_qty, other_stores: [] })));
 const banner = computed(() => {
   if (!canAct.value) return null;
@@ -91,7 +92,7 @@ async function loadRecord() {
   form.value = {
     request_date: result.request_date, required_by: result.required_by || "", company: result.company, project: result.project, site: result.site || "",
     contractor_assignment: result.contractor_assignment, remarks: result.remarks || "",
-    items: result.items.map(row => ({ item_code: row.item_code, qty: row.qty, uom: row.uom, material_type: row.material_type, sub_category: row.sub_category, moc: row.moc, pressure_rating: row.pressure_rating, size: row.size })),
+    items: result.items.map(row => ({ item_code: row.item_code, qty: row.qty, uom: row.uom, material_type: row.material_type, category: (options.value.items || []).find(item => (item.item_code || item.name) === row.item_code)?.category || "", sub_category: row.sub_category, moc: row.moc, pressure_rating: row.pressure_rating, size: row.size })),
   };
   if (!storeId.value) storeId.value = result.default_store || "";
   check.value = null;
@@ -129,15 +130,15 @@ function attributeValues(field, row, priorFields = []) {
   return [...new Set(values.map(String))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }
 function filteredItems(row) {
-  return (options.value.items || []).filter(item => ["material_type", "sub_category", "moc", "pressure_rating", "size"].every(key => !row[key] || String(item[key] || "") === String(row[key])));
+  return (options.value.items || []).filter(item => ["material_type", "category", "sub_category", "moc", "pressure_rating", "size"].every(key => !row[key] || String(item[key] || "") === String(row[key])));
 }
 function clearItem(row) { row.item_code = ""; row.uom = ""; }
 // Once Type / Sub Category / MOC / Class / Size leave exactly one item, the Item fills in by itself.
-const ITEM_CASCADE = ["material_type", "sub_category", "moc", "pressure_rating", "size"];
+const ITEM_CASCADE = ["material_type", "category", "moc", "sub_category", "pressure_rating", "size"];
 function resetItem(row, changedField = "") {
   clearItem(row);
   // a new Type makes the earlier Sub Category / MOC / Class / Size choices stale
-  if (changedField === "material_type") ["sub_category", "moc", "pressure_rating", "size"].forEach(field => { row[field] = ""; });
+  if (changedField === "material_type") ["category", "moc", "sub_category", "pressure_rating", "size"].forEach(field => { row[field] = ""; });
   else if (ITEM_CASCADE.indexOf(changedField) > 0) {
     // a later choice that is no longer one of the narrowed options (a Size after a new Sub Category, say) is cleared
     const start = ITEM_CASCADE.indexOf(changedField);
@@ -160,6 +161,7 @@ function itemChanged(row) {
   }
   row.uom = item.stock_uom || row.uom;
   row.material_type = item.material_type || row.material_type;
+  row.category = item.category || "";
   row.sub_category = item.sub_category || "";
   row.moc = item.moc || "";
   row.pressure_rating = item.pressure_rating || "";
@@ -277,17 +279,18 @@ onMounted(load);
               <div class="cmr-segment-card-head"><b>Item {{ i + 1 }}</b><button class="cmr-remove" type="button" @click="removeItem(i)">×</button></div>
               <div class="cmr-form-grid">
                 <label><span>Type</span><select v-model="row.material_type" @change="resetItem(row, 'material_type')"><option value="">All</option><option v-for="value in attributeValues('material_type', row)" :key="value">{{ value }}</option></select></label>
-                <label><span>Sub Category</span><select v-model="row.sub_category" :disabled="!!row.item_code" @change="resetItem(row, 'sub_category')"><option value="">All</option><option v-for="value in attributeValues('sub_category', row, ['material_type'])" :key="value">{{ value }}</option></select></label>
-                <label><span>MOC</span><select v-model="row.moc" :disabled="!!row.item_code" @change="resetItem(row, 'moc')"><option value="">All</option><option v-for="value in attributeValues('moc', row, ['material_type', 'sub_category'])" :key="value">{{ value }}</option></select></label>
-                <label><span>Class</span><select v-model="row.pressure_rating" :disabled="!!row.item_code" @change="resetItem(row, 'pressure_rating')"><option value="">All</option><option v-for="value in attributeValues('pressure_rating', row, ['material_type', 'sub_category', 'moc'])" :key="value">{{ value }}</option></select></label>
-                <label><span>Size</span><select v-model="row.size" :disabled="!!row.item_code" @change="resetItem(row, 'size')"><option value="">All</option><option v-for="value in attributeValues('size', row, ['material_type', 'sub_category', 'moc', 'pressure_rating'])" :key="value" :value="value">{{ value }}</option></select></label>
+                <label><span>Category</span><select v-model="row.category" :disabled="!!row.item_code" @change="resetItem(row, 'category')"><option value="">All</option><option v-for="value in attributeValues('category', row, ['material_type'])" :key="value">{{ value }}</option></select></label>
+                <label><span>MOC</span><select v-model="row.moc" :disabled="!!row.item_code" @change="resetItem(row, 'moc')"><option value="">All</option><option v-for="value in attributeValues('moc', row, ['material_type','category'])" :key="value">{{ value }}</option></select></label>
+                <label><span>Sub Category</span><select v-model="row.sub_category" :disabled="!!row.item_code" @change="resetItem(row, 'sub_category')"><option value="">All</option><option v-for="value in attributeValues('sub_category', row, ['material_type','category','moc'])" :key="value">{{ value }}</option></select></label>
+                <label><span>Class</span><select v-model="row.pressure_rating" :disabled="!!row.item_code" @change="resetItem(row, 'pressure_rating')"><option value="">All</option><option v-for="value in attributeValues('pressure_rating', row, ['material_type', 'category', 'sub_category', 'moc'])" :key="value">{{ value }}</option></select></label>
+                <label><span>Size</span><select v-model="row.size" :disabled="!!row.item_code" @change="resetItem(row, 'size')"><option value="">All</option><option v-for="value in attributeValues('size', row, ['material_type', 'category', 'sub_category', 'moc', 'pressure_rating'])" :key="value" :value="value">{{ value }}</option></select></label>
                 <label><span>Qty *</span><input v-model.number="row.qty" type="number" min="0.001" step="0.001" /></label>
                 <label><span>Item *</span><SearchSelect v-model="row.item_code" :options="filteredItems(row)" value-key="item_code" label-key="item_name" secondary-key="item_code" placeholder="Search item…" @change="itemChanged(row)" /></label>
                 <label><span>UOM</span><input v-model="row.uom" readonly /></label>
               </div>
             </div>
           </div>
-          <div class="cmr-section-summary"><span>Total Quantity</span><strong>{{ totalQty.toFixed(3) }}</strong></div>
+          <div class="cmr-section-summary"><span>Total Quantity</span><strong>{{ totalQty }}</strong></div>
         </div>
       </fieldset>
 

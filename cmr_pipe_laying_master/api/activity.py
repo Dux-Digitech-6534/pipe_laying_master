@@ -13,7 +13,7 @@ from cmr_pipe_laying_master.api import access
 
 ACTIVITY_DOCTYPES = {
 	"CMR Material Request", "Purchase Receipt", "Stock Entry", "CMR Pipe Laying Measurement", "CMR Valve Installation",
-	"CMR Road Restoration", "Project", "CMR Site", "CMR Zone", "CMR Village", "Item", "CMR Contractor Assignment", "Supplier",
+	"CMR Road Restoration", "Project", "CMR Site", "CMR Zone", "CMR Village", "CMR Pipe", "Item", "CMR Contractor Assignment", "Supplier",
 	"Warehouse", "CMR Item Subcategory", "CMR Contractor Warehouse", "Item Attribute",
 }
 NOTE_TYPES = ("Comment", "Info", "Label", "Workflow", "Attachment", "Attachment Removed")

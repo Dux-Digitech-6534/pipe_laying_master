@@ -12,7 +12,8 @@ const SAVE_CHUNK = 25;
 const COLUMNS = [
   { key: "item_code", label: "Item Code", width: 150, readonly: true, sort: "item_code" },
   { key: "item_name", label: "Item Name", width: 240, type: "text", sort: "item_name" },
-  { key: "category", label: "Category", width: 92, type: "select", sort: "category" },
+  { key: "category", label: "Type", width: 82, type: "select", sort: "category" },
+  { key: "lib_category", label: "Category", width: 110, type: "select", sort: "lib_category", blank: true },
   { key: "sub_category", label: "Sub Category", width: 165, type: "select", sort: "sub_category", blank: true },
   { key: "moc", label: "MOC", width: 112, type: "select", sort: "moc", blank: true },
   { key: "pressure_rating", label: "Class", width: 80, type: "select", sort: "pressure_rating", blank: true },
@@ -29,8 +30,8 @@ const saving = ref(false);
 const exporting = ref(false);
 const error = ref("");
 const notice = ref("");
-const options = ref({ categories: [], sub_categories: [], mocs: [], classes: [], uoms: [] });
-const filters = reactive({ search: "", category: "", sub_category: "", moc: "", pressure_rating: "", status: "" });
+const options = ref({ categories: [], library_categories: [], sub_categories: [], mocs: [], classes: [], uoms: [] });
+const filters = reactive({ search: "", category: "", lib_category: "", sub_category: "", moc: "", pressure_rating: "", status: "" });
 const page = ref(0);
 const pageSize = ref(100);
 const sort = ref("item_name");
@@ -81,6 +82,7 @@ function listFor(row, key) {
   const current = cell(row, key);
   let list = [];
   if (key === "category") list = options.value.categories.map(value => ({ value, label: value }));
+  else if (key === "lib_category") list = options.value.library_categories.map(value => ({ value, label: value }));
   else if (key === "moc") list = options.value.mocs.map(value => ({ value, label: value }));
   else if (key === "pressure_rating") list = options.value.classes.map(value => ({ value, label: value }));
   else if (key === "sub_category") {
@@ -129,10 +131,10 @@ function go(delta) {
   load();
 }
 function clearFilters() {
-  Object.assign(filters, { search: "", category: "", sub_category: "", moc: "", pressure_rating: "", status: "" });
+  Object.assign(filters, { search: "", category: "", lib_category: "", sub_category: "", moc: "", pressure_rating: "", status: "" });
 }
 
-watch(() => [filters.category, filters.moc, filters.pressure_rating, filters.status, filters.sub_category, pageSize.value], () => { page.value = 0; load(); });
+watch(() => [filters.category, filters.lib_category, filters.moc, filters.pressure_rating, filters.status, filters.sub_category, pageSize.value], () => { page.value = 0; load(); });
 watch(() => filters.category, () => {
   if (filters.sub_category && subCategory.value[filters.sub_category] && filters.category && subCategory.value[filters.sub_category].category !== filters.category) filters.sub_category = "";
 });
@@ -267,8 +269,8 @@ async function exportCsv() {
   error.value = "";
   try {
     const result = await call("get_item_library", { ...filters, start: 0, page_length: 5000, sort: sort.value, direction: direction.value });
-    const lines = [["Item Code", "Item Name", "Category", "Sub Category", "MOC", "Class", "Size", "UOM", "Active"]];
-    for (const item of result.records) lines.push([item.name, item.item_name, item.category, subCategory.value[item.sub_category]?.subcategory_name || item.sub_category, item.moc, item.pressure_rating, item.size, item.uom, item.disabled ? "No" : "Yes"]);
+    const lines = [["Item Code", "Item Name", "Type", "Category", "Sub Category", "MOC", "Class", "Size", "UOM", "Active"]];
+    for (const item of result.records) lines.push([item.name, item.item_name, item.category, item.lib_category, subCategory.value[item.sub_category]?.subcategory_name || item.sub_category, item.moc, item.pressure_rating, item.size, item.uom, item.disabled ? "No" : "Yes"]);
     const blob = new Blob(["﻿" + lines.map(line => line.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
@@ -316,7 +318,8 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeClosi
 
     <div class="cmr-lib-toolbar">
       <div class="cmr-lib-search"><span>⌕</span><input v-model="filters.search" placeholder="Search item code, name or size…" /></div>
-      <select v-model="filters.category" class="cmr-lib-filter" aria-label="Category"><option value="">All categories</option><option v-for="value in options.categories" :key="value" :value="value">{{ value }}</option></select>
+      <select v-model="filters.category" class="cmr-lib-filter" aria-label="Type"><option value="">All types</option><option v-for="value in options.categories" :key="value" :value="value">{{ value }}</option></select>
+      <select v-model="filters.lib_category" class="cmr-lib-filter" aria-label="Category"><option value="">All categories</option><option :value="BLANK">(blank)</option><option v-for="value in options.library_categories" :key="value" :value="value">{{ value }}</option></select>
       <select v-model="filters.sub_category" class="cmr-lib-filter" aria-label="Sub Category"><option value="">All sub categories</option><option :value="BLANK">(blank)</option><option v-for="entry in filterSubCategories" :key="entry.name" :value="entry.name">{{ entry.subcategory_name }}</option></select>
       <select v-model="filters.moc" class="cmr-lib-filter" aria-label="MOC"><option value="">All MOC</option><option :value="BLANK">(blank)</option><option v-for="value in options.mocs" :key="value" :value="value">{{ value }}</option></select>
       <select v-model="filters.pressure_rating" class="cmr-lib-filter" aria-label="Class"><option value="">All classes</option><option :value="BLANK">(blank)</option><option v-for="value in options.classes" :key="value" :value="value">{{ value }}</option></select>

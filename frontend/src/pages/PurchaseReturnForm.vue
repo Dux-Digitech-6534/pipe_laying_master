@@ -118,7 +118,7 @@ onMounted(load);
         <div class="cmr-section-title"><span>1</span><div><b>Original Material Inward</b><small>Auto-fetched from submitted Purchase Receipt</small></div></div>
         <div class="cmr-form-grid">
           <label><span>Posting Date *</span><input v-model="model.posting_date" type="date" /></label>
-          <label><span>Supplier</span><input :value="model.supplier" readonly /></label>
+          <label><span>Supplier</span><input :value="model.supplier_name || model.supplier" readonly /></label>
           <label><span>Company</span><input :value="model.company" readonly /></label>
           <label><span>Project</span><input :value="model.project" readonly /></label>
           <label><span>Site</span><input :value="model.site" readonly /></label>

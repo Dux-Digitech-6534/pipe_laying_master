@@ -2,7 +2,7 @@
  "actions": [], "doctype": "DocType", "editable_grid": 1, "engine": "InnoDB",
  "field_order": ["excavation_type", "length", "width", "calculated_depth", "actual_depth", "calculated_qty", "actual_qty", "gps_latitude_from", "gps_longitude_from", "gps_latitude_to", "gps_longitude_to"],
  "fields": [
-  {"fieldname": "excavation_type", "fieldtype": "Select", "in_list_view": 1, "label": "Excavation Type", "options": "Dismantling Cement Concrete Pavement\nExcavation Ordinary Soil\nExcavation Hard Rock", "reqd": 1},
+  {"fieldname": "excavation_type", "fieldtype": "Select", "in_list_view": 1, "label": "Excavation Type", "options": "Cement Concrete Pavement\nBitumin Pavement\nOrdinary Soil\nHard Rock with Blasting\nHard Rock without Blasting\nSoft Rock", "reqd": 1},
   {"fieldname": "length", "fieldtype": "Float", "in_list_view": 1, "label": "Length (m)", "reqd": 1},
   {"fieldname": "width", "fieldtype": "Float", "label": "Width (m)", "reqd": 1},
   {"fieldname": "calculated_depth", "fieldtype": "Float", "label": "Calculated Depth (m)"},

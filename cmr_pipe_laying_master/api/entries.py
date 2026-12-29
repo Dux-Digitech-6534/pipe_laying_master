@@ -3,9 +3,12 @@ import json
 
 import frappe
 from frappe.model.workflow import apply_workflow
+from frappe.query_builder import Case
+from frappe.query_builder.functions import Sum
 from frappe.utils import cint, flt, getdate
 from erpnext.stock.utils import get_stock_balance
 from cmr_pipe_laying_master.api import access
+from cmr_pipe_laying_master.services.handover import HANDOVER_PARTY, HANDOVER_SOURCE, PURCHASE_SOURCE, handover_enabled, handover_supplier, has_source_field, location_enabled
 from cmr_pipe_laying_master.services.sizes import first_number, item_size_text
 
 
@@ -31,7 +34,10 @@ def get_entry_options():
 		"sites": _all("CMR Site", ["name", "site_name", "company", "project", "zone", "village", "default_warehouse"], access.project_scope({"status": "Active"})),
 		"zones": _hierarchy_options("CMR Zone", ["name", "zone_name", "project", "site", "enabled"]),
 		"villages": _hierarchy_options("CMR Village", ["name", "village_name", "project", "site", "zone", "enabled"]),
+		"pipes": _hierarchy_options("CMR Pipe", ["name", "pipeline_zone", "pipe_id", "project", "diameter", "moc", "pressure_rating", "material", "start_node", "stop_node", "length"]),
 		"suppliers": _list("Supplier", ["name", "supplier_name"], _supplier_filter()),
+		"handover": {"enabled": handover_enabled(), "party": HANDOVER_PARTY},
+		"unloading_location": {"enabled": location_enabled()},
 		"warehouses": _list("Warehouse", ["name", "warehouse_name", "company", "parent_warehouse"], {"is_group": 0}),
 		"items": _item_catalog(),
 		"item_attributes": _item_attribute_options(),
@@ -177,20 +183,32 @@ def get_measurement_segments(pipe_measurement, purpose=""):
 def _cmr_receipt_names(filters):
 	"""Names of Purchase Receipts created from the portal.
 
-	Site is optional on a Material Inward, so a receipt is recognised by its Site OR by the portal-only invoice status.
+	Site is optional on a Material Inward, so a receipt is recognised by its Site OR by the portal-only invoice status OR by its receipt source.
 	"""
 	markers = [["custom_cmr_site", "is", "set"]]
-	if frappe.get_meta("Purchase Receipt").has_field("custom_cmr_invoice_status"):
-		markers.append(["custom_cmr_invoice_status", "is", "set"])
+	meta = frappe.get_meta("Purchase Receipt")
+	for field in ("custom_cmr_invoice_status", "custom_cmr_receipt_source"):
+		if meta.has_field(field):
+			markers.append([field, "is", "set"])
 	return frappe.get_all("Purchase Receipt", filters=filters, or_filters=markers, pluck="name", limit_page_length=0)
 
 
+def _names_of_source(names, source):
+	"""Of these Purchase Receipts, the ones that came in as `source` (a receipt with no source set is a Purchase)."""
+	if not names or source not in (PURCHASE_SOURCE, HANDOVER_SOURCE):
+		return names
+	if not has_source_field():
+		return names if source == PURCHASE_SOURCE else []
+	handover = set(frappe.get_all("Purchase Receipt", filters={"name": ["in", names], "custom_cmr_receipt_source": HANDOVER_SOURCE}, pluck="name", limit_page_length=0))
+	return [name for name in names if (name in handover) == (source == HANDOVER_SOURCE)]
+
+
 @frappe.whitelist()
-def get_entry_records(entry_type, search="", status="", start=0, page_length=50, project=""):
+def get_entry_records(entry_type, search="", status="", start=0, page_length=50, project="", source=""):
 	if frappe.session.user == "Guest":
 		frappe.throw("Please sign in to view CMR records", frappe.PermissionError)
 	configs = {
-		"material-inward": {"doctype": "Purchase Receipt", "fields": ["name", "supplier", "posting_date", "company", "custom_cmr_site", "grand_total", "docstatus"], "filters": {"custom_cmr_site": ["is", "set"], "is_return": 0}, "search_fields": ["name", "supplier", "custom_cmr_site"]},
+		"material-inward": {"doctype": "Purchase Receipt", "fields": ["name", "supplier", "posting_date", "company", "custom_cmr_site", "custom_cmr_invoice_no", "grand_total", "docstatus"], "filters": {"custom_cmr_site": ["is", "set"], "is_return": 0}, "search_fields": ["name", "supplier", "custom_cmr_site", "custom_cmr_invoice_no"]},
 		"material-issue": {"doctype": "Stock Entry", "fields": ["name", "posting_date", "company", "custom_cmr_site", "docstatus"], "filters": {"stock_entry_type": "CMR Contractor Issue"}, "search_fields": ["name", "custom_cmr_site"]},
 		"material-return": {"doctype": "Stock Entry", "fields": ["name", "posting_date", "company", "custom_cmr_site", "docstatus"], "filters": {"stock_entry_type": "CMR Contractor Return"}, "search_fields": ["name", "custom_cmr_site"]},
 		"pipe-laying": {"doctype": "CMR Pipe Laying Measurement", "fields": ["name", "project", "site", "laying_date", "docstatus"], "filters": {}, "search_fields": ["name", "project", "site"]},
@@ -207,12 +225,22 @@ def get_entry_records(entry_type, search="", status="", start=0, page_length=50,
 		filters["docstatus"] = int(status)
 	if entry_type == "material-inward":
 		filters.pop("custom_cmr_site", None)
-		filters["name"] = ["in", _cmr_receipt_names(filters) or ["-"]]
+		filters["name"] = ["in", _names_of_source(_cmr_receipt_names(filters), source) or ["-"]]
+		if has_source_field():
+			config = {**config, "fields": [*config["fields"], "custom_cmr_receipt_source"]}
 	search = (search or "").strip()
 	or_filters = [[doctype, field, "like", f"%{search}%"] for field in config["search_fields"]] if search else []
+	if search and entry_type == "material-inward":  # the list shows the Supplier Name, so it must be searchable by it
+		by_name = frappe.get_all("Supplier", or_filters=[["supplier_name", "like", f"%{search}%"], ["name", "like", f"%{search}%"]], pluck="name", limit_page_length=0)
+		if by_name:
+			or_filters.append([doctype, "supplier", "in", by_name])
 	rows = frappe.get_list(doctype, fields=config["fields"], filters=filters, or_filters=or_filters, order_by="modified desc", start=max(int(start or 0), 0), page_length=min(max(int(page_length or 50), 1), 200))
+	suppliers = _supplier_labels([row.get("supplier") for row in rows]) if entry_type == "material-inward" else {}
 	for row in rows:
 		row["doctype"] = doctype
+		if entry_type == "material-inward":
+			row["receipt_source"] = row.get("custom_cmr_receipt_source") or PURCHASE_SOURCE
+			row["supplier_name"] = suppliers.get(row.get("supplier"), row.get("supplier"))
 	total = len(frappe.get_list(doctype, fields=["name"], filters=filters, or_filters=or_filters, limit_page_length=100000))
 	return {"records": rows, "total": total}
 
@@ -240,13 +268,15 @@ REPORT_CONFIGS = {
 
 
 @frappe.whitelist()
-def get_report_records(report_type, search="", start=0, page_length=50, project=""):
+def get_report_records(report_type, search="", start=0, page_length=50, project="", source=""):
 	if frappe.session.user == "Guest":
 		frappe.throw("Please sign in to view CMR reports", frappe.PermissionError)
 	if report_type in ("material-stock", "contractor-stock"):
 		return _stock_report(report_type, search, start, page_length)
 	if report_type == "material-movement":
 		return _material_movement_report(search, start, page_length, project)
+	if report_type == "inward-register":
+		return _inward_register_report(search, start, page_length, project, source)
 	if report_type not in REPORT_CONFIGS:
 		frappe.throw("Unsupported CMR report")
 	config = REPORT_CONFIGS[report_type]
@@ -320,9 +350,68 @@ def _material_movement_report(search, start, page_length, project=""):
 	return {"records": rows[start : start + page_length], "total": total}
 
 
+def _location_text(latitude, longitude):
+	"""'lat,lng' for a captured unloading location (what a Google Maps link takes), '' when none was captured (0 / 0)."""
+	if not flt(latitude) and not flt(longitude):
+		return ""
+	return f"{flt(latitude):.6f},{flt(longitude):.6f}"
+
+
+def _inward_register_report(search, start, page_length, project="", source=""):
+	"""One row per item of every submitted Material Inward, with where it came from (Purchase or Client Handover)."""
+	names = _cmr_receipt_names(access.project_scope({"docstatus": 1, "is_return": 0}, project))
+	names = _names_of_source(names, source)
+	if not names:
+		return {"records": [], "total": 0}
+	meta = frappe.get_meta("Purchase Receipt")
+	fields = ["name", "supplier", "posting_date", "custom_cmr_site", *(field for field in ("custom_cmr_receipt_source", "custom_cmr_unloading_latitude", "custom_cmr_unloading_longitude") if meta.has_field(field))]
+	receipts = frappe.get_all("Purchase Receipt", fields=fields, filters={"name": ["in", names]}, order_by="posting_date desc, creation desc", limit_page_length=0)
+	lines = defaultdict(list)
+	for line in frappe.get_all(
+		"Purchase Receipt Item", fields=["parent", "idx", "item_code", "item_name", "warehouse", "stock_qty", "stock_uom", *(field for field in ("custom_cmr_unloading_latitude", "custom_cmr_unloading_longitude") if frappe.get_meta("Purchase Receipt Item").has_field(field))],
+		filters={"parent": ["in", names]}, order_by="parent, idx", limit_page_length=0,
+	):
+		lines[line.parent].append(line)
+	labels = _warehouse_labels([line.warehouse for rows in lines.values() for line in rows])
+	suppliers = _supplier_labels([receipt.supplier for receipt in receipts])
+	rows = []
+	for receipt in receipts:
+		for line in lines[receipt.name]:
+			rows.append({
+				"row_key": f"{receipt.name}-{line.idx}", "name": receipt.name, "posting_date": receipt.posting_date,
+				"receipt_source": receipt.get("custom_cmr_receipt_source") or PURCHASE_SOURCE, "supplier": suppliers.get(receipt.supplier, receipt.supplier),
+				"custom_cmr_site": receipt.custom_cmr_site, "warehouse": labels.get(line.warehouse, line.warehouse),
+				"item_code": line.item_code, "item_name": line.item_name, "qty": line.stock_qty, "uom": line.stock_uom,
+				# the item's own spot, else the receipt-level one
+				"unloading_location": _location_text(line.get("custom_cmr_unloading_latitude"), line.get("custom_cmr_unloading_longitude"))
+				or _location_text(receipt.get("custom_cmr_unloading_latitude"), receipt.get("custom_cmr_unloading_longitude")),
+			})
+	search = (search or "").strip().lower()
+	if search:
+		rows = [row for row in rows if any(search in (row.get(key) or "").lower() for key in ("name", "supplier", "custom_cmr_site", "warehouse", "item_code", "item_name", "receipt_source"))]
+	total = len(rows)
+	start = max(int(start or 0), 0)
+	page_length = min(max(int(page_length or 50), 1), 200)
+	return {"records": rows[start : start + page_length], "total": total}
+
+
+def _inward_by_source():
+	"""{(item_code, warehouse): (purchase_qty, handover_qty)}: everything received into each store by submitted Purchase Receipts
+	(a Purchase Return, which is a negative receipt of the same source, takes its quantity off again)."""
+	receipt, item = frappe.qb.DocType("Purchase Receipt"), frappe.qb.DocType("Purchase Receipt Item")
+	query = frappe.qb.from_(item).join(receipt).on(item.parent == receipt.name).where(receipt.docstatus == 1).groupby(item.item_code, item.warehouse)
+	if has_source_field():
+		handover = Case().when(receipt.custom_cmr_receipt_source == HANDOVER_SOURCE, item.stock_qty).else_(0)
+		rows = query.select(item.item_code, item.warehouse, Sum(item.stock_qty).as_("total"), Sum(handover).as_("handover")).run(as_dict=True)
+	else:  # a site without Client Handover: all of it came by Purchase
+		rows = query.select(item.item_code, item.warehouse, Sum(item.stock_qty).as_("total")).run(as_dict=True)
+	return {(row.item_code, row.warehouse): (flt(row.total) - flt(row.get("handover")), flt(row.get("handover"))) for row in rows}
+
+
 def _stock_report(report_type, search, start, page_length):
 	"""Current stock balance per item+warehouse, split into project vs contractor stores
-	using each Contractor Assignment's own contractor_warehouse as the dividing line."""
+	using each Contractor Assignment's own contractor_warehouse as the dividing line.
+	The project stores also show how much of each item came in by Purchase and by Client Handover (total received, not what is left)."""
 	contractor_warehouses = {w for w in frappe.get_all("CMR Contractor Assignment", pluck="contractor_warehouse") if w}
 	rows = frappe.get_all(
 		"Bin", fields=["item_code", "warehouse", "actual_qty", "stock_uom"],
@@ -347,8 +436,11 @@ def _stock_report(report_type, search, start, page_length):
 			item.name: item.item_name
 			for item in frappe.get_all("Item", fields=["name", "item_name"], filters={"name": ["in", list({row.item_code for row in rows})]})
 		}
+	inward = _inward_by_source() if report_type == "material-stock" else {}
 	for row in rows:
 		row["item_name"] = item_names.get(row.item_code, "")
+		if report_type == "material-stock":
+			row["purchase_qty"], row["handover_qty"] = inward.get((row.item_code, row.warehouse), (0, 0))
 		row["warehouse"] = labels.get(row.warehouse, row.warehouse)
 	total = len(rows)
 	start = max(int(start or 0), 0)
@@ -455,6 +547,7 @@ def _purchase_return_payload(source, return_doc=None):
 		"record_name": return_doc.name if return_doc else "",
 		"posting_date": doc.posting_date,
 		"supplier": source.supplier,
+		"supplier_name": _supplier_labels([source.supplier]).get(source.supplier, source.supplier),
 		"company": source.company,
 		"project": source.get("project"),
 		"site": source.get("custom_cmr_site"),
@@ -777,7 +870,8 @@ def _update_entry(entry_type, record_name, data, builder):
 			"custom_cmr_transporter_name", "custom_cmr_transport_cost", "custom_cmr_driver_name", "custom_cmr_driver_mobile",
 			"custom_cmr_lr_no", "custom_cmr_invoice_no", "custom_cmr_invoice_date", "custom_cmr_invoice_status",
 			"custom_cmr_invoice_attachment", "custom_cmr_test_report_attachment", "custom_cmr_bilty_attachment", "taxes_and_charges",
-			"custom_cmr_material_request",
+			"custom_cmr_material_request", "custom_cmr_receipt_source", "custom_cmr_handover_ref", "custom_cmr_handover_attachment",
+			"custom_cmr_unloading_latitude", "custom_cmr_unloading_longitude", "custom_cmr_unloading_accuracy",
 		),
 		"material-issue": (
 			"stock_entry_type", "purpose", "company", "posting_date", "project", "from_warehouse", "to_warehouse",
@@ -862,6 +956,10 @@ def _entry_payload(entry_type, doc):
 			"invoice_attachment": doc.get("custom_cmr_invoice_attachment"),
 			"test_report_attachment": doc.get("custom_cmr_test_report_attachment"),
 			"bilty_attachment": doc.get("custom_cmr_bilty_attachment"),
+			"receipt_source": doc.get("custom_cmr_receipt_source") or PURCHASE_SOURCE,
+			"handover_ref": doc.get("custom_cmr_handover_ref") or "",
+			"handover_attachment": doc.get("custom_cmr_handover_attachment") or "",
+			**_unloading_payload(doc),
 			"remarks": doc.remarks,
 			"items": _with_sizes([{
 				"item_code": row.item_code,
@@ -876,6 +974,7 @@ def _entry_payload(entry_type, doc):
 				"consumable_type": row.get("custom_cmr_consumable_type") or "Consumable",
 				"purchase_order": row.purchase_order,
 				"purchase_order_item": row.purchase_order_item,
+				**_unloading_payload(row),
 			} for row in doc.items], "item_code"),
 			"quantity_breakup": _row_values(doc.get("custom_cmr_quantity_breakup") or [], ("item_code", "pipe_or_roll", "nos", "length", "total_length")),
 		}
@@ -898,14 +997,15 @@ def _entry_payload(entry_type, doc):
 		}
 	if entry_type == "pipe-laying":
 		fields = (
-			"laying_date", "company", "project", "site", "zone", "village", "type_of_work", "laying_mode",
+			"laying_date", "company", "project", "site", "zone", "pipeline_zone", "village", "type_of_work", "laying_mode",
 			"trench_method", "section_incharge", "contractor_assignment", "pipe_width", "restoration_required",
-			"end_cap", "remarks",
+			"end_cap", "remarks", "block_name", "checked_by", "approved_by", "standard_width",
 		)
 		payload = {field: doc.get(field) for field in fields}
-		payload["segments"] = _with_sizes(_row_values(doc.segments, ("pipe_no", "pipe_item", "sub_category", "start_node", "end_node", "chainage_from", "chainage_to", "chainage_length", "actual_length", "size", "moc", "pressure_rating")), "pipe_item")
+		payload["segments"] = _with_sizes(_row_values(doc.segments, ("pipe_no", "pipe_item", "sub_category", "start_node", "end_node", "chainage_from", "chainage_to", "chainage_length", "drawing_length", "actual_length", "as_built_length", "gps_latitude_from", "gps_longitude_from", "gps_latitude_to", "gps_longitude_to", "size", "moc", "pressure_rating")), "pipe_item")
 		payload["excavation_details"] = _row_values(doc.excavation_details, ("excavation_type", "length", "width", "calculated_depth", "actual_depth", "calculated_qty", "actual_qty"))
 		payload["refill_details"] = _row_values(doc.refill_details, ("material_type", "length", "width", "depth", "quantity"))
+		payload["dewatering_details"] = _row_values(doc.get("dewatering_details") or [], ("pump_capacity", "pumping_duration", "dewatering_qty"))
 		payload["fittings"] = _with_sizes(_row_values(doc.fittings, ("item_code", "sub_category", "quantity", "uom", "current_stock", "moc", "pressure_rating", "size")), "item_code")
 		return payload
 	if entry_type == "valves":
@@ -933,7 +1033,7 @@ def _item_catalog(limit=10000):
 	"""Return stock items enriched from native Item Variant Attribute rows."""
 	item_meta = frappe.get_meta("Item")
 	custom_fields = [
-		field for field in ("custom_cmr_material_type", "custom_cmr_sub_category", "custom_cmr_consumable_type", "custom_cmr_moc", "custom_cmr_pressure_rating", "custom_cmr_diameter", "custom_cmr_size")
+		field for field in ("custom_cmr_material_type", "custom_cmr_category", "custom_cmr_sub_category", "custom_cmr_consumable_type", "custom_cmr_moc", "custom_cmr_pressure_rating", "custom_cmr_diameter", "custom_cmr_size")
 		if item_meta.has_field(field)
 	]
 	rows = _list(
@@ -952,6 +1052,7 @@ def _item_catalog(limit=10000):
 	for row in rows:
 		row.update({
 			"material_type": row.get("custom_cmr_material_type") or row.item_group,
+			"category": row.get("custom_cmr_category") or "",
 			"sub_category": subcategory_labels.get(row.get("custom_cmr_sub_category"), ""),
 			"consumable_type": row.get("custom_cmr_consumable_type") or "",
 			"moc": row.get("custom_cmr_moc") or "",
@@ -1010,6 +1111,28 @@ def _item_attribute_options():
 	return result
 
 
+@frappe.whitelist()
+def add_select_option(key, value):
+	"""Add a value to a Select list that users may extend from the form (Excavation Type). Stored as a Property Setter, so no migrate is needed."""
+	targets = {"excavation_type": ("CMR Excavation Detail", "excavation_type")}
+	if key not in targets:
+		frappe.throw("This list cannot be extended")
+	frappe.has_permission("CMR Pipe Laying Measurement", "create", throw=True)
+	value = " ".join(str(value or "").split())
+	if not value or len(value) > 140:
+		frappe.throw("Type name is empty or too long")
+	doctype, fieldname = targets[key]
+	field = frappe.get_meta(doctype).get_field(fieldname)
+	current = [v.strip() for v in ((field.options if field else "") or "").splitlines() if v.strip()]
+	existing = next((v for v in current if v.lower() == value.lower()), None)
+	if not existing:
+		current.append(value)
+		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+		make_property_setter(doctype, fieldname, "options", "\n".join(current), "Text")
+		frappe.clear_cache(doctype=doctype)
+	return current
+
+
 def _select_field_options():
 	"""Read Select options from live DocType metadata instead of duplicating them in Vue."""
 	fields = {
@@ -1045,8 +1168,10 @@ def _list(doctype, fields, filters=None, limit=10000):
 
 
 def _supplier_filter():
-	"""Material Inward is received from Suppliers; Contractors have their own master."""
-	return {"custom_cmr_party_type": ["!=", "Contractor"]} if frappe.get_meta("Supplier").has_field("custom_cmr_party_type") else {}
+	"""Material Inward is received from Suppliers; Contractors have their own master, and the 'Client Handover' party is picked by the Handover switch, not from this list."""
+	filters = {"custom_cmr_party_type": ["!=", "Contractor"]} if frappe.get_meta("Supplier").has_field("custom_cmr_party_type") else {}
+	filters["supplier_name"] = ["!=", HANDOVER_PARTY]
+	return filters
 
 
 def _all(doctype, fields, filters=None, limit=10000):
@@ -1059,6 +1184,15 @@ def _warehouse_labels(names):
 	if not names:
 		return {}
 	return dict(frappe.get_all("Warehouse", filters={"name": ["in", names]}, fields=["name", "warehouse_name"], as_list=True))
+
+
+def _supplier_labels(names):
+	"""Map Supplier document names to the Supplier Name users see in the portal: the name can be edited after the document was named
+	(a supplier made as 'Nandkishor' and renamed to 'JINDAL SAW LTD.' stays 'Nandkishor' as a document name)."""
+	names = list({name for name in names if name})
+	if not names:
+		return {}
+	return dict(frappe.get_all("Supplier", filters={"name": ["in", names]}, fields=["name", "supplier_name"], as_list=True))
 
 
 def _warehouse_label(name):
@@ -1149,13 +1283,68 @@ def _item_values(item_code, qty, warehouse, rate=0):
 	}
 
 
+def _receipt_source(data):
+	"""'Purchase' (the default) or 'Client Handover', which only a site that uses it and has its Custom Fields accepts."""
+	source = (data.get("receipt_source") or PURCHASE_SOURCE).strip()
+	if source not in (PURCHASE_SOURCE, HANDOVER_SOURCE):
+		frappe.throw("Receipt Source must be Purchase or Client Handover")
+	if source == HANDOVER_SOURCE and not handover_enabled():
+		frappe.throw("Client Handover is not set up on this site yet")
+	return source
+
+
+def _unloading_location(data):
+	"""(latitude, longitude, accuracy) of the pipe unloading spot from the form; all None when nothing was captured (0 / 0 counts as none).
+	Both coordinates or neither, and real ones."""
+	latitude, longitude = data.get("unloading_latitude"), data.get("unloading_longitude")
+	missing = [value in (None, "") for value in (latitude, longitude)]
+	if all(missing) or (not flt(latitude) and not flt(longitude)):
+		return None, None, None
+	if any(missing):
+		frappe.throw("Unloading Location needs both Latitude and Longitude. Capture the location again, or clear it.")
+	latitude, longitude = flt(latitude), flt(longitude)
+	if not -90 <= latitude <= 90:
+		frappe.throw("Unloading Latitude must be between -90 and 90")
+	if not -180 <= longitude <= 180:
+		frappe.throw("Unloading Longitude must be between -180 and 180")
+	accuracy = data.get("unloading_accuracy")
+	return latitude, longitude, (flt(accuracy, 2) if accuracy not in (None, "") else None)
+
+
+def _unloading_payload(doc):
+	"""The same three values for the form. A Float that was never set is stored as 0, so 0 / 0 is reported as 'not captured'."""
+	latitude, longitude = flt(doc.get("custom_cmr_unloading_latitude")), flt(doc.get("custom_cmr_unloading_longitude"))
+	if not latitude and not longitude:
+		return {"unloading_latitude": None, "unloading_longitude": None, "unloading_accuracy": None}
+	return {"unloading_latitude": latitude, "unloading_longitude": longitude, "unloading_accuracy": flt(doc.get("custom_cmr_unloading_accuracy")) or None}
+
+
+def _handover_values(data):
+	"""A handover has no supplier, PO, invoice, challan, transport or price of its own: whatever the form still holds for them is dropped,
+	and the receipt is booked against the 'Client Handover' party."""
+	blank = {
+		"po_number": "", "supplier_delivery_note": "", "invoice_no": "", "invoice_date": None, "invoice_status": None, "invoice_attachment": "",
+		"test_report_attachment": "", "bilty_attachment": "", "lr_no": "", "vehicle_type": None, "vehicle_no": "", "transporter_name": "",
+		"transport_cost": 0, "driver_name": "", "driver_mobile": "", "taxes_and_charges": None,
+	}
+	items = [{**row, "rate": 0, "purchase_order": None, "purchase_order_item": None} for row in data.get("items") or []]
+	return {**data, **blank, "supplier": handover_supplier(create=True), "items": items}
+
+
 def _build_purchase_receipt(data):
+	source = _receipt_source(data)
+	handover = source == HANDOVER_SOURCE
+	if handover:
+		data = _handover_values(data)
+	elif data.get("supplier") and data["supplier"] == handover_supplier():
+		frappe.throw(f"{HANDOVER_PARTY} is used only by Client Handover entries. Select a Supplier, or switch the entry to Client Handover.")
 	_required(data, "company", "project", "supplier", "posting_date", "warehouse")
 	if frappe.get_meta("Supplier").has_field("custom_cmr_party_type") and frappe.db.get_value("Supplier", data["supplier"], "custom_cmr_party_type") == "Contractor":
 		frappe.throw("The selected party is a Contractor. Select a Supplier for Material Inward.")
 	transport_cost = flt(data.get("transport_cost"))
 	if transport_cost < 0:
 		frappe.throw("Transport Cost cannot be negative")
+	unloading = _unloading_location(data) if location_enabled() else (None, None, None)
 	doc = frappe.new_doc("Purchase Receipt")
 	doc.company = data["company"]
 	doc.project = data["project"]
@@ -1184,7 +1373,7 @@ def _build_purchase_receipt(data):
 	doc.custom_cmr_driver_name = data.get("driver_name")
 	doc.custom_cmr_driver_mobile = data.get("driver_mobile")
 	doc.custom_cmr_lr_no = data.get("lr_no")
-	doc.custom_cmr_invoice_status = data.get("invoice_status") or "Pending"
+	doc.custom_cmr_invoice_status = None if handover else (data.get("invoice_status") or "Pending")
 	for field, value in {
 		"custom_cmr_vehicle_no": data.get("vehicle_no"),
 		"custom_cmr_transporter_name": data.get("transporter_name"),
@@ -1193,6 +1382,12 @@ def _build_purchase_receipt(data):
 		"custom_cmr_invoice_attachment": data.get("invoice_attachment"),
 		"custom_cmr_test_report_attachment": data.get("test_report_attachment"),
 		"custom_cmr_bilty_attachment": data.get("bilty_attachment"),
+		"custom_cmr_receipt_source": source,
+		"custom_cmr_handover_ref": (data.get("handover_ref") or "").strip() if handover else "",
+		"custom_cmr_handover_attachment": (data.get("handover_attachment") or None) if handover else None,
+		"custom_cmr_unloading_latitude": unloading[0],
+		"custom_cmr_unloading_longitude": unloading[1],
+		"custom_cmr_unloading_accuracy": unloading[2],
 	}.items():
 		if doc.meta.has_field(field):
 			doc.set(field, value)
@@ -1211,6 +1406,13 @@ def _build_purchase_receipt(data):
 			"custom_cmr_diameter": first_number(row.get("size")),
 			"custom_cmr_consumable_type": row.get("consumable_type"),
 		})
+		if location_enabled() and frappe.get_meta("Purchase Receipt Item").has_field("custom_cmr_unloading_latitude"):
+			# each item can be unloaded at its own spot; same checks as the receipt-level location
+			item_location = _unloading_location(row)
+			values.update({"custom_cmr_unloading_latitude": item_location[0], "custom_cmr_unloading_longitude": item_location[1], "custom_cmr_unloading_accuracy": item_location[2]})
+		if handover:
+			# ERPNext fills a rate of 0 with the item's last purchase rate (as the price list rate): a handover is free, so pin the price list rate to 0 too
+			values.update({"price_list_rate": 0, "base_price_list_rate": 0, "discount_percentage": 0})
 		doc.append("items", values)
 	_append_purchase_taxes(doc, data.get("taxes_and_charges"))
 	if doc.meta.has_field("custom_cmr_quantity_breakup"):
@@ -1335,18 +1537,31 @@ def _assignment(data):
 	return assignment
 
 
+def _check_pipeline_pipes(data):
+	"""When a Pipeline Zone is chosen, every segment must name a Pipe ID of that zone (and the project) from the CMR Pipe master."""
+	zone = (data.get("pipeline_zone") or "").strip()
+	if not zone or not frappe.db.exists("DocType", "CMR Pipe"):
+		return
+	known = {row.pipe_id for row in frappe.get_all("CMR Pipe", filters={"pipeline_zone": zone, "project": data.get("project")}, fields=["pipe_id"])}
+	for row in data.get("segments") or []:
+		pipe_id = (row.get("pipe_no") or "").strip()
+		if pipe_id and pipe_id not in known:
+			frappe.throw(f"Pipe ID {pipe_id} is not a pipe of Pipeline Zone {zone}. Please pick it from the list.")
+
+
 def _build_pipe_measurement(data):
 	_required(data, "company", "project", "zone", "village", "laying_date", "type_of_work", "pipe_width")
 	if not data.get("site") and data.get("zone"):
 		data["site"] = frappe.db.get_value("CMR Zone", data["zone"], "site")
 	assignment = _assignment(data)
 	doc = frappe.new_doc("CMR Pipe Laying Measurement")
-	for field in ("company", "project", "site", "zone", "village", "laying_date", "type_of_work", "laying_mode", "trench_method", "section_incharge", "restoration_required", "end_cap", "remarks"):
+	for field in ("company", "project", "site", "zone", "pipeline_zone", "village", "laying_date", "type_of_work", "laying_mode", "trench_method", "section_incharge", "restoration_required", "end_cap", "remarks", "block_name", "checked_by", "approved_by", "standard_width"):
 		doc.set(field, data.get(field))
 	doc.contractor_assignment = assignment.name
 	doc.contractor_warehouse = assignment.contractor_warehouse
 	doc.pipe_width = flt(data.get("pipe_width"))
 	strict_calculations = frappe.local.site in HIERARCHY_SITES
+	_check_pipeline_pipes(data)
 	for row in data.get("segments") or []:
 		if strict_calculations or (row.get("pipe_item") and flt(row.get("actual_length")) > 0):
 			doc.append("segments", row)
@@ -1356,6 +1571,9 @@ def _build_pipe_measurement(data):
 	for row in data.get("refill_details") or []:
 		if row.get("material_type") and (strict_calculations or flt(row.get("depth")) > 0):
 			doc.append("refill_details", row)
+	for row in data.get("dewatering_details") or []:
+		if flt(row.get("pump_capacity")) > 0 or flt(row.get("pumping_duration")) > 0:
+			doc.append("dewatering_details", row)
 	for row in data.get("fittings") or []:
 		if strict_calculations or (row.get("item_code") and flt(row.get("quantity")) > 0):
 			doc.append("fittings", row)

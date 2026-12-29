@@ -20,7 +20,25 @@ class CMRPipeLayingMeasurement(Document):
 		self._calculate_quantities(strict_calculations)
 
 	def before_submit(self):
+		from cmr_pipe_laying_master.services.hierarchy import PARITY_SITES
+
+		if frappe.local.site in PARITY_SITES:
+			self._check_excavation_covers_pipe()
 		self.status = "Approved"
+
+	def required_excavation_qty(self):
+		"""Trench volume the laid pipe needs: sum of (segment actual length x trench width x depth of its diameter)."""
+		from cmr_pipe_laying_master.services.sizes import trench_depth_m
+
+		return _rounded(sum(flt(row.actual_length) * flt(self.pipe_width) * trench_depth_m(row.size) for row in self.segments))
+
+	def _check_excavation_covers_pipe(self):
+		required = self.required_excavation_qty()
+		if required > flt(self.total_excavation_qty) + 0.0005:
+			frappe.throw(
+				f"Total Excavation Qty ({flt(self.total_excavation_qty):.3f} m\u00b3) is less than the trench volume of the laid pipe ({required:.3f} m\u00b3 = pipe actual length x trench width x depth). "
+				"Please correct the excavation details or the pipe lengths."
+			)
 
 	def on_submit(self):
 		from cmr_pipe_laying_master.services.stock import create_execution_consumption
@@ -64,6 +82,9 @@ class CMRPipeLayingMeasurement(Document):
 			row.quantity = _rounded(length * width * depth)
 		self.total_excavation_qty = _rounded(sum(flt(row.actual_qty) for row in self.excavation_details))
 		self.total_refill_qty = _rounded(sum(flt(row.quantity) for row in self.refill_details))
+		for row in self.get("dewatering_details") or []:
+			row.dewatering_qty = _rounded(flt(row.pump_capacity) * flt(row.pumping_duration))
+		self.total_dewatering_qty = _rounded(sum(flt(row.dewatering_qty) for row in self.get("dewatering_details") or []))
 		if strict and self.meta.has_field("total_fitting_qty"):
 			self.total_fitting_qty = _rounded(sum(flt(row.quantity) for row in self.fittings))
 

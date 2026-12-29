@@ -7,6 +7,14 @@ def first_number(text):
 	return float(match.group(0)) if match else 0.0
 
 
+def trench_depth_m(size):
+	"""Trench depth (m) for a pipe size in mm: diameter + 1.0 m (client sheet 'New Pipe Laying Measurement 18.12.2026': Calculated Depth = Dia + 1.0m). 0 when the size has no number (no rule)."""
+	diameter = first_number(size)
+	if diameter <= 0:
+		return 0.0
+	return round(diameter / 1000 + 1.0, 4)
+
+
 def size_from_number(number):
 	number = float(number or 0)
 	return ("%g" % number) if number else ""

@@ -33,6 +33,18 @@ const columns = computed(() => ({
     { key: "zone", label: "Zone" },
     { key: "enabled", label: "Status", enabledStatus: true },
   ],
+  "master-pipe": [
+    { key: "pipeline_zone", label: "Pipeline Zone" },
+    { key: "pipe_id", label: "Pipe ID" },
+    { key: "diameter", label: "Diameter (mm)" },
+    { key: "moc", label: "MOC" },
+    { key: "pressure_rating", label: "Class" },
+    { key: "start_node", label: "Start Node" },
+    { key: "stop_node", label: "Stop Node" },
+    { key: "length", label: "Length (m)" },
+    { key: "project", label: "Project" },
+    { key: "enabled", label: "Status", enabledStatus: true },
+  ],
   "master-material": [
     { key: "item_code", label: "Item Code" },
     { key: "item_name", label: "Item Name" },

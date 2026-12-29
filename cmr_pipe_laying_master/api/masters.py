@@ -1,6 +1,7 @@
 import json
 
 import frappe
+from frappe.utils import flt
 
 from cmr_pipe_laying_master.api import access
 from cmr_pipe_laying_master.services.sizes import first_number
@@ -23,6 +24,7 @@ EDITABLE_MASTERS = {
 	"master-site": ("CMR Site", ("name", "site_name", "project")),
 	"master-zone": ("CMR Zone", ("name", "zone_name", "project", "site", "enabled")),
 	"master-village": ("CMR Village", ("name", "village_name", "project", "site", "zone", "enabled")),
+	"master-pipe": ("CMR Pipe", ("name", "pipeline_zone", "pipe_id", "project", "diameter", "moc", "pressure_rating", "material", "start_node", "stop_node", "length", "enabled")),
 	"master-material": ("Item", ("name", "item_code", "item_name", "item_group", "stock_uom", "is_stock_item", "description", "custom_cmr_material_type", "custom_cmr_sub_category", "custom_cmr_consumable_type", "custom_cmr_moc", "custom_cmr_pressure_rating", "custom_cmr_diameter", "custom_cmr_size")),
 	"master-contractor": ("CMR Contractor Assignment", ("name", "contractor", "company", "project", "site", "work_type", "contractor_warehouse", "from_date", "to_date", "active")),
 	"master-supplier": ("Supplier", ("name", "supplier_name", "supplier_group", "supplier_type", "mobile_no", "email_id", "custom_cmr_work_order_no")),
@@ -34,7 +36,7 @@ EDITABLE_MASTERS = {
 }
 
 PARTY_MASTERS = {"master-supplier": "Supplier", "master-contractor-party": "Contractor"}
-PROJECT_MASTERS = ("master-site", "master-zone", "master-village", "master-contractor")
+PROJECT_MASTERS = ("master-site", "master-zone", "master-village", "master-pipe", "master-contractor")
 
 
 def _supplier_groups():
@@ -120,6 +122,13 @@ def change_party_type(name, party_type, supplier_group):
 	return {"name": doc.name, "doctype": doc.doctype, "party_type": party_type}
 
 
+def _pipeline_zones():
+	if not frappe.db.exists("DocType", "CMR Pipe"):
+		return []
+	rows = frappe.get_all("CMR Pipe", fields=["pipeline_zone", "project"], filters=access.project_scope(), group_by="pipeline_zone, project", order_by="pipeline_zone")
+	return [{"name": row.pipeline_zone, "project": row.project} for row in rows]
+
+
 @frappe.whitelist()
 def get_master_options():
 	_check_signed_in()
@@ -131,6 +140,7 @@ def get_master_options():
 		"sites": _list("CMR Site", ["name", "site_name", "company", "project"], access.project_scope()),
 		"zones": _raisoni_master_list("CMR Zone", ["name", "zone_name", "project", "site", "enabled"]),
 		"villages": _raisoni_master_list("CMR Village", ["name", "village_name", "project", "site", "zone", "enabled"]),
+		"pipeline_zones": _pipeline_zones(),
 		"suppliers": _list("Supplier", ["name", "supplier_name"], _party_filter("Supplier")),
 		"contractor_parties": _list("Supplier", ["name", "supplier_name"], _party_filter("Contractor")),
 		"warehouses": _list("Warehouse", ["name", "warehouse_name", "company"], {"is_group": 0}),
@@ -176,6 +186,7 @@ def save_master(master_type, payload, record_name=""):
 		"master-site": _site,
 		"master-zone": _zone,
 		"master-village": _village,
+		"master-pipe": _pipe,
 		"master-material": _item,
 		"master-contractor": _contractor,
 		"master-supplier": _supplier,
@@ -206,6 +217,7 @@ def get_master_records(master_type, search="", start=0, page_length=50, project=
 		"master-site": ("CMR Site", ["name", "site_name", "project.project_name as project"], ["name", "site_name", "project"]),
 		"master-zone": ("CMR Zone", ["name", "zone_name", "project.project_name as project", "site", "enabled"], ["name", "zone_name", "project", "site"]),
 		"master-village": ("CMR Village", ["name", "village_name", "project.project_name as project", "site", "zone", "enabled"], ["name", "village_name", "project", "site", "zone"]),
+		"master-pipe": ("CMR Pipe", ["name", "pipeline_zone", "pipe_id", "project.project_name as project", "diameter", "moc", "pressure_rating", "start_node", "stop_node", "length", "enabled"], ["name", "pipeline_zone", "pipe_id", "start_node", "stop_node", "moc", "pressure_rating"]),
 		"master-material": ("Item", ["name", "item_code", "item_name", "item_group", "stock_uom", "disabled"], ["name", "item_code", "item_name", "item_group"]),
 		"master-contractor": ("CMR Contractor Assignment", ["name", "contractor", "project.project_name as project", "site", "work_type", "active"], ["name", "contractor", "project", "site", "work_type"]),
 		"master-supplier": ("Supplier", ["name", "supplier_name", "supplier_group", "supplier_type", "mobile_no"], ["name", "supplier_name", "supplier_group", "supplier_type", "mobile_no"]),
@@ -217,7 +229,7 @@ def get_master_records(master_type, search="", start=0, page_length=50, project=
 	}
 	if master_type not in configs:
 		frappe.throw("Unsupported master list")
-	if master_type in ("master-zone", "master-village"):
+	if master_type in ("master-zone", "master-village", "master-pipe"):
 		_check_master_edit_site(master_type)
 	doctype, fields, search_fields = configs[master_type]
 	base_filters = {"is_group": 0} if master_type == "master-store" else {}
@@ -304,6 +316,8 @@ def _update_master(master_type, record_name, data):
 		_required(data, "village_name", "project", "site", "zone")
 		for field in ("village_name", "project", "site", "zone", "enabled"):
 			doc.set(field, data.get(field))
+	elif master_type == "master-pipe":
+		_set_pipe_fields(doc, data)
 	elif master_type == "master-material":
 		_required(data, "item_code", "item_name", "item_group", "stock_uom")
 		if data["item_code"] != doc.item_code:
@@ -434,6 +448,27 @@ def _zone(data):
 	doc = frappe.new_doc("CMR Zone")
 	for field in ("zone_name", "project", "site", "enabled"):
 		doc.set(field, data.get(field))
+	return doc
+
+
+def _set_pipe_fields(doc, data):
+	_required(data, "pipeline_zone", "pipe_id", "project")
+	for field in ("pipeline_zone", "pipe_id", "start_node", "stop_node", "moc", "pressure_rating", "material"):
+		doc.set(field, (data.get(field) or "").strip())
+	for field in ("diameter", "length"):
+		value = flt(data.get(field))
+		if value < 0:
+			frappe.throw(f"{field.title()} cannot be negative")
+		doc.set(field, value)
+	doc.project = data["project"]
+	doc.enabled = 1 if data.get("enabled", 1) else 0
+	doc.material = doc.material or " ".join(part for part in (doc.moc, doc.pressure_rating) if part)
+
+
+def _pipe(data):
+	_check_master_edit_site("master-pipe")
+	doc = frappe.new_doc("CMR Pipe")
+	_set_pipe_fields(doc, data)
 	return doc
 
 

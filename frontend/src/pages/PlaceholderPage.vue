@@ -27,6 +27,7 @@ const configs = {
   "master-site": { doctype: "CMR Site", label: "Site" },
   "master-zone": { doctype: "CMR Zone", label: "Zone" },
   "master-village": { doctype: "CMR Village", label: "Village" },
+  "master-pipe": { doctype: "CMR Pipe", label: "Pipe" },
   "master-material": { doctype: "Item", label: "Item", defaults: { is_stock_item: 1 } },
   "master-contractor": { doctype: "CMR Contractor Assignment", label: "Contractor Assignment" },
   "master-supplier": { doctype: "Supplier", label: "Supplier" },
@@ -37,14 +38,15 @@ const configs = {
   "master-contractor-warehouse": { doctype: "CMR Contractor Warehouse", label: "Contractor Warehouse" },
   "pipe-register": { doctype: "CMR Pipe Laying Measurement", label: "Pipe Laying Register", report: true },
   "material-movement": { doctype: "Stock Entry", label: "Material Movement", report: true },
+  "inward-register": { doctype: "Purchase Receipt", label: "Material Inward Register", report: true },
   "material-stock": { doctype: "Stock Ledger Entry", label: "Material Stock", report: true },
   "contractor-stock": { doctype: "Stock Ledger Entry", label: "Contractor Stock", report: true },
   "valve-register": { doctype: "CMR Valve Installation", label: "Valve Register", report: true },
   "restoration-register": { doctype: "CMR Road Restoration", label: "Restoration Register", report: true },
 };
 const transactionKeys = ["material-request", "material-inward", "material-issue", "material-return", "pipe-laying", "valves", "restoration"];
-const masterKeys = ["master-project", "master-site", "master-zone", "master-village", "master-material", "master-contractor", "master-supplier", "master-contractor-party", "master-store", "master-attributes", "master-item-subcategory", "master-contractor-warehouse"];
-const customListKeys = ["master-project", "master-site", "master-zone", "master-village", "master-material", "master-contractor", "master-supplier", "master-contractor-party", "master-store", "master-attributes", "master-item-subcategory", "master-contractor-warehouse"];
+const masterKeys = ["master-project", "master-site", "master-zone", "master-village", "master-pipe", "master-material", "master-contractor", "master-supplier", "master-contractor-party", "master-store", "master-attributes", "master-item-subcategory", "master-contractor-warehouse"];
+const customListKeys = ["master-project", "master-site", "master-zone", "master-village", "master-pipe", "master-material", "master-contractor", "master-supplier", "master-contractor-party", "master-store", "master-attributes", "master-item-subcategory", "master-contractor-warehouse"];
 const config = computed(() => configs[props.pageKey]);
 const canCreate = computed(() => config.value && !config.value.report);
 const isTransaction = computed(() => transactionKeys.includes(props.pageKey));

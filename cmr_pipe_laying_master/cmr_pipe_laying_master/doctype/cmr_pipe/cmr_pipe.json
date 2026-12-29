@@ -1,0 +1,32 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "format:{pipeline_zone}-{pipe_id}",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "field_order": ["pipeline_zone", "pipe_id", "project", "diameter", "moc", "pressure_rating", "material", "start_node", "stop_node", "length", "enabled"],
+ "fields": [
+  {"fieldname": "pipeline_zone", "fieldtype": "Data", "in_list_view": 1, "in_standard_filter": 1, "label": "Pipeline Zone", "reqd": 1},
+  {"fieldname": "pipe_id", "fieldtype": "Data", "in_list_view": 1, "label": "Pipe ID", "reqd": 1},
+  {"fieldname": "project", "fieldtype": "Link", "in_list_view": 1, "in_standard_filter": 1, "label": "Project", "options": "Project", "reqd": 1},
+  {"fieldname": "diameter", "fieldtype": "Float", "in_list_view": 1, "label": "Diameter (mm)"},
+  {"fieldname": "moc", "fieldtype": "Data", "label": "MOC"},
+  {"fieldname": "pressure_rating", "fieldtype": "Data", "label": "Class"},
+  {"fieldname": "material", "fieldtype": "Data", "label": "Material (as in drawing)"},
+  {"fieldname": "start_node", "fieldtype": "Data", "label": "Start Node"},
+  {"fieldname": "stop_node", "fieldtype": "Data", "label": "Stop Node"},
+  {"fieldname": "length", "fieldtype": "Float", "in_list_view": 1, "label": "Length (m)"},
+  {"default": "1", "fieldname": "enabled", "fieldtype": "Check", "label": "Enabled"}
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "module": "CMR Pipe Laying Master",
+ "name": "CMR Pipe",
+ "permissions": [{"create": 1, "delete": 1, "email": 1, "export": 1, "print": 1, "read": 1, "report": 1, "role": "System Manager", "share": 1, "write": 1}],
+ "search_fields": "pipeline_zone,pipe_id,start_node,stop_node",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "pipe_id"
+}

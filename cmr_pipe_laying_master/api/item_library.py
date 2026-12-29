@@ -13,12 +13,12 @@ from cmr_pipe_laying_master.services.sizes import first_number
 DOCTYPE = "Item"
 # grid column -> Item field
 COLUMNS = {
-	"item_name": "item_name", "category": "custom_cmr_material_type", "sub_category": "custom_cmr_sub_category",
+	"item_name": "item_name", "category": "custom_cmr_material_type", "lib_category": "custom_cmr_category", "sub_category": "custom_cmr_sub_category",
 	"moc": "custom_cmr_moc", "pressure_rating": "custom_cmr_pressure_rating", "size": "custom_cmr_size",
 	"uom": "stock_uom", "disabled": "disabled",
 }
 SORT = {
-	"item_code": "name", "item_name": "item_name", "category": "custom_cmr_material_type", "sub_category": "custom_cmr_sub_category",
+	"item_code": "name", "item_name": "item_name", "category": "custom_cmr_material_type", "lib_category": "custom_cmr_category", "sub_category": "custom_cmr_sub_category",
 	"moc": "custom_cmr_moc", "pressure_rating": "custom_cmr_pressure_rating", "size": "custom_cmr_size", "uom": "stock_uom",
 }
 BLANK = "__blank__"
@@ -36,9 +36,16 @@ def _select_options(fieldname):
 	return [line.strip() for line in ((field.options if field else "") or "").splitlines() if line.strip()]
 
 
+def _library_categories():
+	"""The Category values the library uses (Tee, Reducer, Bend, Valve ...), as in the client's Excel."""
+	rows = frappe.db.sql("select distinct custom_cmr_category from `tabItem` where ifnull(custom_cmr_category, '') != '' order by custom_cmr_category", pluck=True)
+	return [row for row in rows if row]
+
+
 def _options():
 	return {
 		"categories": _select_options("custom_cmr_material_type"),
+		"library_categories": _library_categories(),
 		"mocs": _select_options("custom_cmr_moc"),
 		"classes": _select_options("custom_cmr_pressure_rating"),
 	}
@@ -56,12 +63,12 @@ def get_item_library_options():
 
 
 @frappe.whitelist()
-def get_item_library(search="", category="", sub_category="", moc="", pressure_rating="", status="", start=0, page_length=100, sort="item_name", direction="asc"):
+def get_item_library(search="", category="", sub_category="", moc="", pressure_rating="", status="", start=0, page_length=100, sort="item_name", direction="asc", lib_category=""):
 	"""One page of items for the grid, with the total number of items that match."""
 	_check_user()
 	filters = {}
 	for field, value in (
-		("custom_cmr_material_type", category), ("custom_cmr_sub_category", sub_category),
+		("custom_cmr_material_type", category), ("custom_cmr_category", lib_category), ("custom_cmr_sub_category", sub_category),
 		("custom_cmr_moc", moc), ("custom_cmr_pressure_rating", pressure_rating),
 	):
 		if value == BLANK:
@@ -74,7 +81,7 @@ def get_item_library(search="", category="", sub_category="", moc="", pressure_r
 	or_filters = [[DOCTYPE, field, "like", f"%{search}%"] for field in ("name", "item_name", "custom_cmr_size")] if search else []
 	column = SORT.get(sort, "item_name")
 	order = "desc" if str(direction).lower() == "desc" else "asc"
-	fields = ["name", "item_name", "custom_cmr_material_type", "custom_cmr_sub_category", "custom_cmr_moc", "custom_cmr_pressure_rating", "custom_cmr_size", "stock_uom", "disabled", "modified"]
+	fields = ["name", "item_name", "custom_cmr_material_type", "custom_cmr_category", "custom_cmr_sub_category", "custom_cmr_moc", "custom_cmr_pressure_rating", "custom_cmr_size", "stock_uom", "disabled", "modified"]
 	rows = frappe.get_list(
 		DOCTYPE, fields=fields, filters=filters, or_filters=or_filters, order_by=f"`tab{DOCTYPE}`.`{column}` {order}, `tab{DOCTYPE}`.`name` asc",
 		start=max(cint(start), 0), page_length=min(max(cint(page_length) or 100, 1), MAX_ROWS),
@@ -83,7 +90,7 @@ def get_item_library(search="", category="", sub_category="", moc="", pressure_r
 	return {
 		"total": total,
 		"records": [{
-			"name": row.name, "item_name": row.item_name or "", "category": row.custom_cmr_material_type or "",
+			"name": row.name, "item_name": row.item_name or "", "category": row.custom_cmr_material_type or "", "lib_category": row.custom_cmr_category or "",
 			"sub_category": row.custom_cmr_sub_category or "", "moc": row.custom_cmr_moc or "", "pressure_rating": row.custom_cmr_pressure_rating or "",
 			"size": row.custom_cmr_size or "", "uom": row.stock_uom or "", "disabled": cint(row.disabled), "modified": str(row.modified),
 		} for row in rows],
@@ -122,6 +129,8 @@ def _save_row(name, entry, options):
 		if values["category"] not in options["categories"]:
 			frappe.throw(f"Category must be one of: {', '.join(options['categories'])}")
 		doc.custom_cmr_material_type = values["category"]
+	if "lib_category" in values:
+		doc.custom_cmr_category = _choice("Category", values["lib_category"], options["library_categories"])
 	if "sub_category" in values:
 		sub_category = (values["sub_category"] or "").strip()
 		if sub_category:

@@ -46,10 +46,22 @@ CUSTOM_FIELDS = {
 		{"fieldname": "custom_cmr_invoice_status", "label": "Invoice Status", "fieldtype": "Select", "options": "Pending\nReceived\nVerified\nPaid", "insert_after": "custom_cmr_dimensions_verified_by"},
 		{"fieldname": "custom_cmr_quantity_breakup", "label": "Pipe / Roll Quantity Breakup", "fieldtype": "Table", "options": "CMR Material Quantity Breakup", "insert_after": "custom_cmr_invoice_status"},
 		{"fieldname": "custom_cmr_material_request", "label": "Material Request", "fieldtype": "Link", "options": "CMR Material Request", "insert_after": "custom_cmr_site", "read_only": 1, "search_index": 1},
+		# Client Handover (services/handover.py). No default on purpose: only the portal sets a source, so a Desk-made receipt stays unmarked.
+		{"fieldname": "custom_cmr_receipt_source", "label": "Receipt Source", "fieldtype": "Select", "options": "Purchase\nClient Handover", "insert_after": "custom_cmr_site", "in_standard_filter": 1, "search_index": 1},
+		{"fieldname": "custom_cmr_handover_ref", "label": "Handover / Joint Measurement Ref No", "fieldtype": "Data", "insert_after": "custom_cmr_receipt_source", "depends_on": "eval:doc.custom_cmr_receipt_source=='Client Handover'"},
+		{"fieldname": "custom_cmr_handover_attachment", "label": "Handover / Joint Measurement Document", "fieldtype": "Attach", "insert_after": "custom_cmr_handover_ref", "depends_on": "eval:doc.custom_cmr_receipt_source=='Client Handover'"},
+		# Pipe unloading location (GPS button on the Material Inward form); 0 / 0 means "not captured"
+		{"fieldname": "custom_cmr_unloading_latitude", "label": "Unloading Latitude", "fieldtype": "Float", "precision": "6", "insert_after": "custom_cmr_handover_attachment"},
+		{"fieldname": "custom_cmr_unloading_longitude", "label": "Unloading Longitude", "fieldtype": "Float", "precision": "6", "insert_after": "custom_cmr_unloading_latitude"},
+		{"fieldname": "custom_cmr_unloading_accuracy", "label": "Unloading Accuracy (m)", "fieldtype": "Float", "precision": "2", "insert_after": "custom_cmr_unloading_longitude"},
 	],
 	"Purchase Receipt Item": [
 		{"fieldname": "custom_cmr_material_type", "label": "CMR Material Type", "fieldtype": "Select", "options": "Pipe\nFitting\nValve\nOther", "insert_after": "item_name", "in_list_view": 1},
 		{"fieldname": "custom_cmr_sub_category", "label": "Sub Category", "fieldtype": "Data", "insert_after": "custom_cmr_material_type"},
+		# Unloading location of this item (pipes of one receipt can be unloaded at different spots); 0 / 0 means "not captured"
+		{"fieldname": "custom_cmr_unloading_latitude", "label": "Unloading Latitude", "fieldtype": "Float", "precision": "6", "insert_after": "custom_cmr_sub_category"},
+		{"fieldname": "custom_cmr_unloading_longitude", "label": "Unloading Longitude", "fieldtype": "Float", "precision": "6", "insert_after": "custom_cmr_unloading_latitude"},
+		{"fieldname": "custom_cmr_unloading_accuracy", "label": "Unloading Accuracy (m)", "fieldtype": "Float", "precision": "2", "insert_after": "custom_cmr_unloading_longitude"},
 		{"fieldname": "custom_cmr_moc", "label": "MOC", "fieldtype": "Data", "insert_after": "custom_cmr_sub_category"},
 		{"fieldname": "custom_cmr_pressure_rating", "label": "Class / Pressure Rating", "fieldtype": "Data", "insert_after": "custom_cmr_moc"},
 		{"fieldname": "custom_cmr_size", "label": "Size", "fieldtype": "Data", "insert_after": "custom_cmr_pressure_rating"},
@@ -58,7 +70,9 @@ CUSTOM_FIELDS = {
 	],
 	"Item": [
 		{"fieldname": "custom_cmr_material_type", "label": "Material Type", "fieldtype": "Select", "options": "Pipe\nFitting\nValve\nOther", "insert_after": "item_name"},
-		{"fieldname": "custom_cmr_sub_category", "label": "Sub Category", "fieldtype": "Link", "options": "CMR Item Subcategory", "insert_after": "custom_cmr_material_type"},
+		# the client's own Category of the material library (BEND, TEE, ...); Material Type above stays the group the forms use (Pipe / Fitting / Valve)
+		{"fieldname": "custom_cmr_category", "label": "Library Category", "fieldtype": "Data", "insert_after": "custom_cmr_material_type"},
+		{"fieldname": "custom_cmr_sub_category", "label": "Sub Category", "fieldtype": "Link", "options": "CMR Item Subcategory", "insert_after": "custom_cmr_category"},
 		{"fieldname": "custom_cmr_consumable_type", "label": "Classify", "fieldtype": "Select", "options": "Consumable\nNon-Consumable", "insert_after": "custom_cmr_sub_category"},
 		{"fieldname": "custom_cmr_moc", "label": "MOC", "fieldtype": "Select", "options": "HDPE\nDI\nMS\nUPVC\nCI\nGI\nSS\nRUBBER\nOTHER\nBRASS / OTHER\nTEFLON\nMDPE", "insert_after": "custom_cmr_consumable_type"},
 		{"fieldname": "custom_cmr_pressure_rating", "label": "Class / Pressure Rating", "fieldtype": "Select", "options": "PN6\nPN8\nPN10\nPN16\nK9\nK12\nK7", "insert_after": "custom_cmr_moc"},
@@ -114,8 +128,37 @@ def _fields_keeping_edited_lists():
 	return fields
 
 
+INWARD_FIELDS = (
+	"custom_cmr_receipt_source", "custom_cmr_handover_ref", "custom_cmr_handover_attachment",
+	"custom_cmr_unloading_latitude", "custom_cmr_unloading_longitude", "custom_cmr_unloading_accuracy",
+)
+
+
+ITEM_LOCATION_FIELDS = ("custom_cmr_unloading_latitude", "custom_cmr_unloading_longitude", "custom_cmr_unloading_accuracy")
+
+
+def _sync_handover_party():
+	"""The 'Client Handover' Supplier (made once, only on a site that uses Client Handover)."""
+	from cmr_pipe_laying_master.services.handover import HANDOVER_SITES, handover_supplier
+
+	return handover_supplier(create=True) if frappe.local.site in HANDOVER_SITES else None
+
+
+def sync_handover_setup():
+	"""Client Handover and the unloading location on their own: their Custom Fields and the 'Client Handover' Supplier, exactly what migrate does for them. Safe to run again:
+	`bench --site SITE execute cmr_pipe_laying_master.setup.install.sync_handover_setup` applies it without a full migrate."""
+	create_custom_fields({
+		"Purchase Receipt": [row for row in CUSTOM_FIELDS["Purchase Receipt"] if row["fieldname"] in INWARD_FIELDS],
+		"Purchase Receipt Item": [row for row in CUSTOM_FIELDS["Purchase Receipt Item"] if row["fieldname"] in ITEM_LOCATION_FIELDS],
+	}, update=True)
+	supplier = _sync_handover_party()
+	frappe.clear_cache()
+	return {"custom_fields": list(INWARD_FIELDS), "supplier": supplier}
+
+
 def sync_power_app_foundation():
 	create_custom_fields(_fields_keeping_edited_lists(), update=True)
+	handover_party = _sync_handover_party()
 	_sync_stock_entry_types()
 	_sync_contractor_categories()
 	from cmr_pipe_laying_master.services.hierarchy import PARITY_SITES
@@ -126,6 +169,7 @@ def sync_power_app_foundation():
 	frappe.clear_cache()
 	return {
 		"custom_fields": sum(len(fields) for fields in CUSTOM_FIELDS.values()),
+		"handover_party": handover_party,
 		"stock_entry_types": len(STOCK_ENTRY_TYPES),
 		"workflow": workflow,
 		"valve_gps": valve_gps,
