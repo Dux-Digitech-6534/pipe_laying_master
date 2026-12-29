@@ -1,0 +1,10 @@
+{
+ "actions": [], "doctype": "DocType", "editable_grid": 1, "engine": "InnoDB",
+ "field_order": ["pump_capacity", "pumping_duration", "dewatering_qty"],
+ "fields": [
+  {"fieldname": "pump_capacity", "fieldtype": "Float", "in_list_view": 1, "label": "Pump Capacity (m³/hr)", "reqd": 1},
+  {"fieldname": "pumping_duration", "fieldtype": "Float", "in_list_view": 1, "label": "Pumping Duration (hrs)", "reqd": 1},
+  {"fieldname": "dewatering_qty", "fieldtype": "Float", "in_list_view": 1, "label": "Dewatering Qty (m³)", "read_only": 1}
+ ],
+ "istable": 1, "links": [], "module": "CMR Pipe Laying Master", "name": "CMR Dewatering Detail", "permissions": [], "sort_field": "idx", "sort_order": "ASC", "states": []
+}

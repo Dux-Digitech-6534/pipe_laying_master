@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
 import PageHeader from "../components/common/PageHeader.vue";
-import { activeProject } from "../projectContext.js";
+import { activeProject, projectRestricted } from "../projectContext.js";
 
 const props = defineProps({ pageKey: String, title: String, description: String, editable: Boolean });
 const emit = defineEmits(["create", "edit"]);
@@ -33,6 +33,18 @@ const columns = computed(() => ({
     { key: "zone", label: "Zone" },
     { key: "enabled", label: "Status", enabledStatus: true },
   ],
+  "master-pipe": [
+    { key: "pipeline_zone", label: "Pipeline Zone" },
+    { key: "pipe_id", label: "Pipe ID" },
+    { key: "diameter", label: "Diameter (mm)" },
+    { key: "moc", label: "MOC" },
+    { key: "pressure_rating", label: "Class" },
+    { key: "start_node", label: "Start Node" },
+    { key: "stop_node", label: "Stop Node" },
+    { key: "length", label: "Length (m)" },
+    { key: "project", label: "Project" },
+    { key: "enabled", label: "Status", enabledStatus: true },
+  ],
   "master-material": [
     { key: "item_code", label: "Item Code" },
     { key: "item_name", label: "Item Name" },
@@ -41,16 +53,23 @@ const columns = computed(() => ({
     { key: "disabled", label: "Status", status: true },
   ],
   "master-contractor": [
-    { key: "contractor", label: "Contractor/Supplier" },
+    { key: "contractor", label: "Contractor" },
     { key: "project", label: "Project" },
     { key: "site", label: "Site" },
     { key: "work_type", label: "Work Type" },
     { key: "active", label: "Status", enabledStatus: true },
   ],
   "master-supplier": [
-    { key: "supplier_name", label: "Contractor/Supplier Name" },
-    { key: "supplier_group", label: "Contractor/Supplier Group" },
-    { key: "supplier_type", label: "Contractor/Supplier Type" },
+    { key: "supplier_name", label: "Supplier Name" },
+    { key: "supplier_group", label: "Supplier Group" },
+    { key: "supplier_type", label: "Supplier Type" },
+    { key: "mobile_no", label: "Mobile" },
+  ],
+  "master-contractor-party": [
+    { key: "supplier_name", label: "Contractor Name" },
+    { key: "supplier_group", label: "Contractor Category" },
+    { key: "supplier_type", label: "Contractor Type" },
+    { key: "mobile_no", label: "Mobile" },
     { key: "custom_cmr_work_order_no", label: "Work Order No" },
   ],
   "master-attributes": [
@@ -63,7 +82,7 @@ const columns = computed(() => ({
     { key: "enabled", label: "Status", enabledStatus: true },
   ],
   "master-contractor-warehouse": [
-    { key: "contractor", label: "Contractor/Supplier" },
+    { key: "contractor", label: "Contractor" },
     { key: "warehouse", label: "Warehouse" },
   ],
   "master-store": [
@@ -113,7 +132,7 @@ onMounted(() => load(false));
 <template>
   <section class="cmr-master-list-page">
     <PageHeader :title="title" :description="description">
-      <template v-if="pageKey !== 'master-attributes'" #actions><button class="cmr-button primary" type="button" @click="emit('create')">+ New {{ title }}</button></template>
+      <template v-if="pageKey !== 'master-attributes' && !(pageKey === 'master-project' && projectRestricted)" #actions><button class="cmr-button primary" type="button" @click="emit('create')">+ New {{ title }}</button></template>
     </PageHeader>
     <div class="cmr-master-list-toolbar">
       <div class="cmr-master-search"><span>⌕</span><input v-model="search" :placeholder="`Search ${title.toLowerCase()}...`" /></div>

@@ -3,6 +3,7 @@
  "autoname": "format:CMR-CA-{YYYY}-{#####}",
  "doctype": "DocType",
  "engine": "InnoDB",
+ "track_changes": 1,
  "field_order": ["contractor", "company", "project", "site", "work_type", "contractor_warehouse", "from_date", "to_date", "active"],
  "fields": [
   {"fieldname": "contractor", "fieldtype": "Link", "in_list_view": 1, "label": "Contractor", "options": "Supplier", "reqd": 1},

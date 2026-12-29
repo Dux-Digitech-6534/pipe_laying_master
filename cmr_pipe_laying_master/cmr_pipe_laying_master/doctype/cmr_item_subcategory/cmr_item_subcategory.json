@@ -4,6 +4,7 @@
  "autoname": "format:{category}-{subcategory_name}",
  "doctype": "DocType",
  "engine": "InnoDB",
+ "track_changes": 1,
  "field_order": ["category", "subcategory_name", "enabled"],
  "fields": [
   {"fieldname": "category", "fieldtype": "Select", "in_list_view": 1, "label": "Category", "options": "Pipe\nFitting\nValve\nOther", "reqd": 1},

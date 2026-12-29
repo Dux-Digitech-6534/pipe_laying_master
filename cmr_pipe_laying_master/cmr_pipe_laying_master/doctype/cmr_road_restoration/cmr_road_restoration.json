@@ -1,5 +1,6 @@
 {
  "actions": [], "autoname": "format:CMR-RR-{YYYY}-{#####}", "doctype": "DocType", "engine": "InnoDB",
+ "track_changes": 1,
  "field_order": ["restoration_date", "company", "project", "site", "zone", "village", "pipe_measurement", "pipe_no", "contractor_assignment", "pipe_section", "pipe_length", "pipe_width", "restoration_type", "dismantling_length", "dismantling_depth", "dismantling_quantity", "m15_section", "m15_length", "m15_depth", "m15_quantity", "m20_length", "m20_depth", "m20_quantity", "m30_length", "m30_depth", "m30_quantity", "total_concrete_quantity", "location_section", "gps_latitude_from", "gps_longitude_from", "gps_latitude_to", "gps_longitude_to", "status", "remarks"],
  "fields": [
   {"default": "Today", "fieldname": "restoration_date", "fieldtype": "Date", "in_list_view": 1, "label": "Restoration Date", "reqd": 1},

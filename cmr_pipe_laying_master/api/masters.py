@@ -1,7 +1,9 @@
 import json
 
 import frappe
+from frappe.utils import flt
 
+from cmr_pipe_laying_master.api import access
 from cmr_pipe_laying_master.services.sizes import first_number
 
 
@@ -22,14 +24,19 @@ EDITABLE_MASTERS = {
 	"master-site": ("CMR Site", ("name", "site_name", "project")),
 	"master-zone": ("CMR Zone", ("name", "zone_name", "project", "site", "enabled")),
 	"master-village": ("CMR Village", ("name", "village_name", "project", "site", "zone", "enabled")),
+	"master-pipe": ("CMR Pipe", ("name", "pipeline_zone", "pipe_id", "project", "diameter", "moc", "pressure_rating", "material", "start_node", "stop_node", "length", "enabled")),
 	"master-material": ("Item", ("name", "item_code", "item_name", "item_group", "stock_uom", "is_stock_item", "description", "custom_cmr_material_type", "custom_cmr_sub_category", "custom_cmr_consumable_type", "custom_cmr_moc", "custom_cmr_pressure_rating", "custom_cmr_diameter", "custom_cmr_size")),
 	"master-contractor": ("CMR Contractor Assignment", ("name", "contractor", "company", "project", "site", "work_type", "contractor_warehouse", "from_date", "to_date", "active")),
 	"master-supplier": ("Supplier", ("name", "supplier_name", "supplier_group", "supplier_type", "mobile_no", "email_id", "custom_cmr_work_order_no")),
+	"master-contractor-party": ("Supplier", ("name", "supplier_name", "supplier_group", "supplier_type", "mobile_no", "email_id", "custom_cmr_work_order_no")),
 	"master-store": ("Warehouse", ("name", "warehouse_name", "company", "parent_warehouse")),
 	"master-attributes": ("Item Attribute", ("name", "attribute_name", "numeric_values")),
 	"master-item-subcategory": ("CMR Item Subcategory", ("name", "category", "subcategory_name", "enabled")),
 	"master-contractor-warehouse": ("CMR Contractor Warehouse", ("name", "contractor", "company", "warehouse")),
 }
+
+PARTY_MASTERS = {"master-supplier": "Supplier", "master-contractor-party": "Contractor"}
+PROJECT_MASTERS = ("master-site", "master-zone", "master-village", "master-pipe", "master-contractor")
 
 
 def _supplier_groups():
@@ -38,7 +45,88 @@ def _supplier_groups():
 
 	rows = _list("Supplier Group", ["name", "supplier_group_name"], {"is_group": 0})
 	order = {name: index for index, name in enumerate(CONTRACTOR_CATEGORIES)}
+	for row in rows:
+		row["contractor_category"] = 1 if row["name"] in order else 0
 	return sorted(rows, key=lambda row: (order.get(row["name"], len(order)), (row["name"] or "").lower()))
+
+
+def _contractor_categories():
+	from cmr_pipe_laying_master.setup.install import CONTRACTOR_CATEGORIES
+
+	return set(CONTRACTOR_CATEGORIES)
+
+
+def _has_party_type():
+	return frappe.get_meta("Supplier").has_field("custom_cmr_party_type")
+
+
+def _party_filter(party_type):
+	"""Supplier-doctype filter for one kind of party (a record with no type counts as a Supplier)."""
+	if not _has_party_type():
+		return {} if party_type == "Supplier" else {"name": ["in", ["-"]]}
+	return {"custom_cmr_party_type": "Contractor"} if party_type == "Contractor" else {"custom_cmr_party_type": ["!=", "Contractor"]}
+
+
+def _party_type_of(supplier):
+	return (frappe.db.get_value("Supplier", supplier, "custom_cmr_party_type") if _has_party_type() else "") or "Supplier"
+
+
+def _check_party(master_type, doc):
+	expected = PARTY_MASTERS.get(master_type)
+	actual = (doc.get("custom_cmr_party_type") or "Supplier") if expected else ""
+	if expected and actual != expected:
+		frappe.throw(f"{doc.name} is a {actual}. Open it from the {actual} page.")
+
+
+def _check_party_group(party_type, group, current=""):
+	"""Contractors use the contractor categories, suppliers use the other supplier groups (an older value may stay)."""
+	if group == current:
+		return
+	is_category = group in _contractor_categories()
+	if party_type == "Contractor" and not is_category:
+		frappe.throw("Select a Contractor Category for a Contractor")
+	if party_type == "Supplier" and is_category:
+		frappe.throw(f"{group} is a Contractor category. Select a Supplier Group for a Supplier")
+
+
+def _require_party(supplier, party_type):
+	actual = _party_type_of(supplier)
+	if actual != party_type:
+		frappe.throw(f"{supplier} is a {actual}. Select a {party_type}.")
+
+
+@frappe.whitelist()
+def change_party_type(name, party_type, supplier_group):
+	"""Move a party to the other master (Supplier <-> Contractor) when it was entered in the wrong one."""
+	_check_signed_in()
+	_check_master_edit_site()
+	if party_type not in ("Supplier", "Contractor"):
+		frappe.throw("Unsupported party type")
+	doc = frappe.get_doc("Supplier", name)
+	doc.check_permission("write")
+	current = _party_type_of(name)
+	if current == party_type:
+		frappe.throw(f"{name} is already a {party_type}")
+	_check_party_group(party_type, supplier_group)
+	if current == "Contractor" and (
+		frappe.db.exists("CMR Contractor Assignment", {"contractor": name})
+		or frappe.db.exists("CMR Contractor Warehouse", {"contractor": name})
+		or frappe.db.exists("CMR Material Request", {"contractor": name})
+	):
+		frappe.throw(f"{name} is already used in Contractor at Site, so it cannot become a Supplier")
+	if current == "Supplier" and frappe.db.exists("Purchase Receipt", {"supplier": name}):
+		frappe.throw(f"{name} already has Material Inward entries, so it cannot become a Contractor")
+	doc.supplier_group = supplier_group
+	doc.custom_cmr_party_type = party_type
+	doc.save()
+	return {"name": doc.name, "doctype": doc.doctype, "party_type": party_type}
+
+
+def _pipeline_zones():
+	if not frappe.db.exists("DocType", "CMR Pipe"):
+		return []
+	rows = frappe.get_all("CMR Pipe", fields=["pipeline_zone", "project"], filters=access.project_scope(), group_by="pipeline_zone, project", order_by="pipeline_zone")
+	return [{"name": row.pipeline_zone, "project": row.project} for row in rows]
 
 
 @frappe.whitelist()
@@ -48,11 +136,13 @@ def get_master_options():
 
 	return {
 		"companies": _list("Company", ["name"]),
-		"projects": _list("Project", ["name", "project_name", "company"]),
-		"sites": _list("CMR Site", ["name", "site_name", "company", "project"]),
+		"projects": _list("Project", ["name", "project_name", "company"], access.project_scope(field="name")),
+		"sites": _list("CMR Site", ["name", "site_name", "company", "project"], access.project_scope()),
 		"zones": _raisoni_master_list("CMR Zone", ["name", "zone_name", "project", "site", "enabled"]),
 		"villages": _raisoni_master_list("CMR Village", ["name", "village_name", "project", "site", "zone", "enabled"]),
-		"suppliers": _list("Supplier", ["name", "supplier_name"]),
+		"pipeline_zones": _pipeline_zones(),
+		"suppliers": _list("Supplier", ["name", "supplier_name"], _party_filter("Supplier")),
+		"contractor_parties": _list("Supplier", ["name", "supplier_name"], _party_filter("Contractor")),
 		"warehouses": _list("Warehouse", ["name", "warehouse_name", "company"], {"is_group": 0}),
 		"parent_warehouses": _list("Warehouse", ["name", "warehouse_name", "company"], {"is_group": 1}),
 		"item_groups": _list("Item Group", ["name", "item_group_name"], {"is_group": 0}),
@@ -78,7 +168,9 @@ def get_master_document(master_type, record_name):
 		frappe.throw("This CMR master cannot be edited from the portal")
 	doctype, fields = EDITABLE_MASTERS[master_type]
 	doc = frappe.get_doc(doctype, record_name)
+	access.check_document(doc)
 	doc.check_permission("read")
+	_check_party(master_type, doc)
 	result = {field: doc.get(field) for field in fields}
 	if master_type == "master-attributes":
 		result["values"] = ", ".join(row.attribute_value for row in doc.item_attribute_values if row.attribute_value)
@@ -94,9 +186,11 @@ def save_master(master_type, payload, record_name=""):
 		"master-site": _site,
 		"master-zone": _zone,
 		"master-village": _village,
+		"master-pipe": _pipe,
 		"master-material": _item,
 		"master-contractor": _contractor,
 		"master-supplier": _supplier,
+		"master-contractor-party": _contractor_party,
 		"master-store": _warehouse,
 		"master-attributes": _attribute,
 		"master-item-subcategory": _item_subcategory,
@@ -106,6 +200,10 @@ def save_master(master_type, payload, record_name=""):
 		frappe.throw("Unsupported CMR master type")
 	if record_name:
 		return _update_master(master_type, record_name, data)
+	if master_type == "master-project" and access.is_restricted():
+		frappe.throw("Only an admin can create a Project. Ask an admin to create it and assign you to it.", frappe.PermissionError)
+	if master_type in PROJECT_MASTERS:
+		access.prepare_project(data)
 	doc = builders[master_type](data)
 	doc.insert()
 	return {"name": doc.name, "doctype": doc.doctype, "action": "created"}
@@ -119,9 +217,11 @@ def get_master_records(master_type, search="", start=0, page_length=50, project=
 		"master-site": ("CMR Site", ["name", "site_name", "project.project_name as project"], ["name", "site_name", "project"]),
 		"master-zone": ("CMR Zone", ["name", "zone_name", "project.project_name as project", "site", "enabled"], ["name", "zone_name", "project", "site"]),
 		"master-village": ("CMR Village", ["name", "village_name", "project.project_name as project", "site", "zone", "enabled"], ["name", "village_name", "project", "site", "zone"]),
+		"master-pipe": ("CMR Pipe", ["name", "pipeline_zone", "pipe_id", "project.project_name as project", "diameter", "moc", "pressure_rating", "start_node", "stop_node", "length", "enabled"], ["name", "pipeline_zone", "pipe_id", "start_node", "stop_node", "moc", "pressure_rating"]),
 		"master-material": ("Item", ["name", "item_code", "item_name", "item_group", "stock_uom", "disabled"], ["name", "item_code", "item_name", "item_group"]),
 		"master-contractor": ("CMR Contractor Assignment", ["name", "contractor", "project.project_name as project", "site", "work_type", "active"], ["name", "contractor", "project", "site", "work_type"]),
-		"master-supplier": ("Supplier", ["name", "supplier_name", "supplier_group", "supplier_type", "custom_cmr_work_order_no"], ["name", "supplier_name", "supplier_group", "supplier_type", "custom_cmr_work_order_no"]),
+		"master-supplier": ("Supplier", ["name", "supplier_name", "supplier_group", "supplier_type", "mobile_no"], ["name", "supplier_name", "supplier_group", "supplier_type", "mobile_no"]),
+		"master-contractor-party": ("Supplier", ["name", "supplier_name", "supplier_group", "supplier_type", "mobile_no", "custom_cmr_work_order_no"], ["name", "supplier_name", "supplier_group", "supplier_type", "mobile_no", "custom_cmr_work_order_no"]),
 		"master-store": ("Warehouse", ["name", "warehouse_name", "company", "parent_warehouse"], ["name", "warehouse_name"]),
 		"master-attributes": ("Item Attribute", ["name", "attribute_name", "numeric_values"], ["name", "attribute_name"]),
 		"master-item-subcategory": ("CMR Item Subcategory", ["name", "category", "subcategory_name", "enabled"], ["name", "subcategory_name", "category"]),
@@ -129,12 +229,16 @@ def get_master_records(master_type, search="", start=0, page_length=50, project=
 	}
 	if master_type not in configs:
 		frappe.throw("Unsupported master list")
-	if master_type in ("master-zone", "master-village"):
+	if master_type in ("master-zone", "master-village", "master-pipe"):
 		_check_master_edit_site(master_type)
 	doctype, fields, search_fields = configs[master_type]
 	base_filters = {"is_group": 0} if master_type == "master-store" else {}
-	if project and master_type in ("master-site", "master-zone", "master-village", "master-contractor"):
-		base_filters = {**base_filters, "project": project}
+	if master_type in PARTY_MASTERS:
+		base_filters = _party_filter(PARTY_MASTERS[master_type])
+	if master_type in PROJECT_MASTERS:
+		base_filters = access.project_scope(base_filters, project)
+	elif master_type == "master-project":
+		base_filters = access.project_scope(base_filters, field="name")
 	search = (search or "").strip()
 	filters = [[doctype, field, "like", f"%{search}%"] for field in search_fields] if search else []
 	records = frappe.get_list(
@@ -182,6 +286,7 @@ def _update_master(master_type, record_name, data):
 		_required(data, "values")
 		target_doctype, fieldname = SPECIAL_ATTRIBUTES[record_name]
 		values = _attribute_values(data["values"])
+		_check_values_in_use(record_name, target_doctype, fieldname, values)
 		custom_field_name = f"{target_doctype}-{fieldname}"
 		frappe.db.set_value("Custom Field", custom_field_name, "options", "\n".join(values))
 		frappe.clear_cache(doctype=target_doctype)
@@ -191,7 +296,10 @@ def _update_master(master_type, record_name, data):
 		frappe.throw("This CMR master cannot be edited from the portal")
 	doctype = EDITABLE_MASTERS[master_type][0]
 	doc = frappe.get_doc(doctype, record_name)
+	access.check_document(doc)
 	doc.check_permission("write")
+	if master_type in PROJECT_MASTERS:
+		access.check_project(data.get("project"))
 	if master_type == "master-project":
 		_required(data, "project_name")
 		doc.project_name = data["project_name"]
@@ -208,6 +316,8 @@ def _update_master(master_type, record_name, data):
 		_required(data, "village_name", "project", "site", "zone")
 		for field in ("village_name", "project", "site", "zone", "enabled"):
 			doc.set(field, data.get(field))
+	elif master_type == "master-pipe":
+		_set_pipe_fields(doc, data)
 	elif master_type == "master-material":
 		_required(data, "item_code", "item_name", "item_group", "stock_uom")
 		if data["item_code"] != doc.item_code:
@@ -218,14 +328,20 @@ def _update_master(master_type, record_name, data):
 		_set_item_classification(doc, data)
 	elif master_type == "master-contractor":
 		_required(data, "contractor", "company", "project", "site", "work_type")
+		_require_party(data["contractor"], "Contractor")
 		for field in ("contractor", "company", "project", "site", "work_type", "from_date", "to_date"):
 			doc.set(field, data.get(field))
 		if not doc.contractor_warehouse:
 			doc.contractor_warehouse = _ensure_contractor_warehouse(doc.contractor, doc.company)
-	elif master_type == "master-supplier":
+	elif master_type in PARTY_MASTERS:
+		_check_party(master_type, doc)
 		_required(data, "supplier_name", "supplier_group")
-		for field in ("supplier_name", "supplier_group", "supplier_type", "mobile_no", "email_id", "custom_cmr_work_order_no"):
+		_check_party_group(PARTY_MASTERS[master_type], data["supplier_group"], doc.supplier_group)
+		for field in ("supplier_name", "supplier_group", "supplier_type", "mobile_no", "email_id"):
 			doc.set(field, data.get(field))
+		_sync_primary_contact(doc, data)
+		if master_type == "master-contractor-party":
+			doc.custom_cmr_work_order_no = (data.get("custom_cmr_work_order_no") or "").strip()
 	elif master_type == "master-store":
 		_required(data, "warehouse_name", "company", "parent_warehouse")
 		_ensure_unique_store_name(data["warehouse_name"], data["company"], exclude=doc.name)
@@ -260,7 +376,7 @@ def _list(doctype, fields, filters=None, limit=10000):
 def _raisoni_master_list(doctype, fields):
 	if frappe.local.site not in HIERARCHY_MASTER_SITES or not frappe.db.exists("DocType", doctype):
 		return []
-	return _list(doctype, fields, {"enabled": 1})
+	return _list(doctype, fields, access.project_scope({"enabled": 1}))
 
 
 def _required(data, *fields):
@@ -335,6 +451,27 @@ def _zone(data):
 	return doc
 
 
+def _set_pipe_fields(doc, data):
+	_required(data, "pipeline_zone", "pipe_id", "project")
+	for field in ("pipeline_zone", "pipe_id", "start_node", "stop_node", "moc", "pressure_rating", "material"):
+		doc.set(field, (data.get(field) or "").strip())
+	for field in ("diameter", "length"):
+		value = flt(data.get(field))
+		if value < 0:
+			frappe.throw(f"{field.title()} cannot be negative")
+		doc.set(field, value)
+	doc.project = data["project"]
+	doc.enabled = 1 if data.get("enabled", 1) else 0
+	doc.material = doc.material or " ".join(part for part in (doc.moc, doc.pressure_rating) if part)
+
+
+def _pipe(data):
+	_check_master_edit_site("master-pipe")
+	doc = frappe.new_doc("CMR Pipe")
+	_set_pipe_fields(doc, data)
+	return doc
+
+
 def _village(data):
 	_check_master_edit_site("master-village")
 	_required(data, "village_name", "project", "site", "zone")
@@ -377,17 +514,68 @@ def _set_item_classification(doc, data):
 		doc.custom_cmr_diameter = first_number(size)
 
 
-def _supplier(data):
+def _sync_primary_contact(doc, data):
+	"""Mobile and Email on a Supplier are read back from its primary Contact, so an edit has to be written there."""
+	mobile = (data.get("mobile_no") or "").strip()
+	email = (data.get("email_id") or "").strip()
+	if not doc.supplier_primary_contact:
+		if mobile or email:
+			from erpnext.selling.doctype.customer.customer import make_contact
+
+			doc.mobile_no, doc.email_id = mobile, email
+			doc.supplier_primary_contact = make_contact(doc).name
+		return
+	contact = frappe.get_doc("Contact", doc.supplier_primary_contact)
+	changed = False
+	if mobile != (contact.mobile_no or ""):
+		row = next((entry for entry in contact.phone_nos if entry.is_primary_mobile_no), None)
+		if mobile and row:
+			row.phone = mobile
+		elif mobile:
+			contact.append("phone_nos", {"phone": mobile, "is_primary_mobile_no": 1})
+		elif row:
+			contact.remove(row)
+		changed = True
+	if email != (contact.email_id or ""):
+		row = next((entry for entry in contact.email_ids if entry.is_primary), None)
+		if email and row:
+			row.email_id = email
+		elif email:
+			contact.append("email_ids", {"email_id": email, "is_primary": 1})
+		elif row:
+			contact.remove(row)
+		changed = True
+	if changed:
+		contact.flags.ignore_permissions = True
+		contact.save()
+
+
+def _party(data, party_type):
 	_required(data, "supplier_name", "supplier_group")
+	_check_party_group(party_type, data["supplier_group"])
+	name = (data["supplier_name"] or "").strip()
+	existing = frappe.db.get_value("Supplier", {"supplier_name": name}, "name")
+	if existing:
+		frappe.throw(f"A {_party_type_of(existing)} named {name} already exists")
 	doc = frappe.new_doc("Supplier")
-	doc.supplier_name = data["supplier_name"]
+	doc.supplier_name = name
 	doc.supplier_group = data["supplier_group"]
 	doc.supplier_type = data.get("supplier_type") or "Company"
 	doc.mobile_no = data.get("mobile_no")
 	doc.email_id = data.get("email_id")
-	if doc.meta.has_field("custom_cmr_work_order_no"):
+	if doc.meta.has_field("custom_cmr_party_type"):
+		doc.custom_cmr_party_type = party_type
+	if party_type == "Contractor" and doc.meta.has_field("custom_cmr_work_order_no"):
 		doc.custom_cmr_work_order_no = (data.get("custom_cmr_work_order_no") or "").strip()
 	return doc
+
+
+def _supplier(data):
+	return _party(data, "Supplier")
+
+
+def _contractor_party(data):
+	return _party(data, "Contractor")
 
 
 def _ensure_unique_store_name(warehouse_name, company, exclude=None):
@@ -443,6 +631,7 @@ def _ensure_contractor_warehouse(contractor, company):
 
 def _contractor_warehouse(data):
 	_required(data, "contractor", "company")
+	_require_party(data["contractor"], "Contractor")
 	doc = frappe.new_doc("CMR Contractor Warehouse")
 	doc.contractor = data["contractor"]
 	doc.company = data["company"]
@@ -452,6 +641,7 @@ def _contractor_warehouse(data):
 
 def _contractor(data):
 	_required(data, "contractor", "company", "project", "site", "work_type")
+	_require_party(data["contractor"], "Contractor")
 	doc = frappe.new_doc("CMR Contractor Assignment")
 	for field in ("contractor", "company", "project", "site", "work_type", "from_date", "to_date"):
 		doc.set(field, data.get(field))
@@ -463,6 +653,19 @@ def _contractor(data):
 
 def _attribute_values(values):
 	return list(dict.fromkeys(part.strip() for part in (values or "").split(",") if part.strip()))
+
+
+def _check_values_in_use(label, doctype, fieldname, values):
+	"""A value cannot leave a list while items still use it: Frappe would refuse every save of those items."""
+	rows = frappe.db.sql(
+		f"select `{fieldname}`, count(*) from `tab{doctype}` where ifnull(`{fieldname}`, '') != '' group by `{fieldname}` order by count(*) desc"
+	)
+	blocked = [f"{value} ({count} items)" for value, count in rows if value not in values]
+	if blocked:
+		frappe.throw(
+			f"{label}: {', '.join(blocked)} still used by items, so it cannot be removed yet. "
+			f"Change those items first in Item Library (filter by {label}), then remove it here."
+		)
 
 
 def _item_subcategory(data):

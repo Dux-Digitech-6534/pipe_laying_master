@@ -1,6 +1,6 @@
 {
  "actions": [], "doctype": "DocType", "editable_grid": 1, "engine": "InnoDB",
- "field_order": ["pipe_no", "pipe_item", "sub_category", "start_node", "end_node", "chainage_from", "chainage_to", "chainage_length", "size", "diameter", "moc", "pressure_rating", "drawing_length", "actual_length", "current_stock", "valve_status", "restoration_required", "restoration_status"],
+ "field_order": ["pipe_no", "pipe_item", "sub_category", "start_node", "end_node", "chainage_from", "chainage_to", "chainage_length", "size", "diameter", "moc", "pressure_rating", "drawing_length", "actual_length", "as_built_length", "gps_latitude_from", "gps_longitude_from", "gps_latitude_to", "gps_longitude_to", "current_stock", "valve_status", "restoration_required", "restoration_status"],
  "fields": [
   {"fieldname": "pipe_no", "fieldtype": "Data", "in_list_view": 1, "label": "Pipe No", "reqd": 1},
   {"fieldname": "pipe_item", "fieldtype": "Link", "in_list_view": 1, "label": "Pipe Item", "options": "Item", "reqd": 1},
@@ -16,6 +16,11 @@
   {"fieldname": "pressure_rating", "fieldtype": "Data", "label": "Class / Pressure Rating"},
   {"fieldname": "drawing_length", "fieldtype": "Float", "label": "Drawing Length"},
   {"fieldname": "actual_length", "fieldtype": "Float", "in_list_view": 1, "label": "Actual Laid Length", "reqd": 1},
+  {"fieldname": "as_built_length", "fieldtype": "Float", "label": "As-built Length (m)"},
+  {"fieldname": "gps_latitude_from", "fieldtype": "Float", "label": "From Start GPS Latitude", "precision": "6"},
+  {"fieldname": "gps_longitude_from", "fieldtype": "Float", "label": "From Start GPS Longitude", "precision": "6"},
+  {"fieldname": "gps_latitude_to", "fieldtype": "Float", "label": "To End GPS Latitude", "precision": "6"},
+  {"fieldname": "gps_longitude_to", "fieldtype": "Float", "label": "To End GPS Longitude", "precision": "6"},
   {"fieldname": "current_stock", "fieldtype": "Float", "label": "Current Contractor Stock", "read_only": 1},
   {"default": "Pending", "fieldname": "valve_status", "fieldtype": "Select", "label": "Valve Status", "options": "Not Required\nPending\nCompleted"},
   {"default": "1", "fieldname": "restoration_required", "fieldtype": "Check", "label": "Restoration Required"},
